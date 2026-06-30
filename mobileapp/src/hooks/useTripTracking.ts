@@ -3,7 +3,9 @@
 // On native (Android target) this drives an Android foreground-service-backed
 // background location task, so points keep being collected while the app is
 // backgrounded or the screen is locked. The background task (see
-// `src/lib/background-location.ts`) owns sending pings to the backend.
+// `src/lib/background-location.ts`) owns sending pings to the backend — and
+// durably buffers them so points collected in no-signal areas are retried
+// rather than lost.
 //
 // On web (the Replit preview, used for testing) native background updates are
 // unavailable, so tracking can't run — we surface a clear message instead of

@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import enum
 
-from sqlalchemy import DateTime, Float, ForeignKey, String
+from sqlalchemy import DateTime, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -57,6 +57,12 @@ class Trip(UUIDMixin, TimestampMixin, Base):
 
 class TrackingPing(UUIDMixin, Base):
     __tablename__ = "tracking_pings"
+    __table_args__ = (
+        # De-duplicate pings re-sent by the client after a lost ack: a given
+        # client-generated id may exist at most once per trip. NULLs (legacy /
+        # client_id-less pings) are distinct in Postgres, so they're unaffected.
+        UniqueConstraint("trip_id", "client_id", name="uq_tracking_pings_trip_client"),
+    )
 
     trip_id: Mapped[str] = mapped_column(
         String(36),
@@ -64,6 +70,8 @@ class TrackingPing(UUIDMixin, Base):
         index=True,
         nullable=False,
     )
+    # Stable id generated on the device so retries don't double-count points.
+    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lat: Mapped[float] = mapped_column(Float, nullable=False)
     lng: Mapped[float] = mapped_column(Float, nullable=False)
     accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)

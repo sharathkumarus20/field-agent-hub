@@ -85,6 +85,8 @@ export interface PingInput {
   accuracy?: number | null;
   source?: PingSource;
   recorded_at?: string | null;
+  // Stable device-generated id so retried pings aren't double-counted server-side.
+  client_id?: string;
 }
 
 export interface PingAccepted {

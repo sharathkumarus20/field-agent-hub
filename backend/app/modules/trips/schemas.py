@@ -27,6 +27,8 @@ class PingCreate(BaseModel):
     accuracy: float | None = None
     source: PingSource = PingSource.DEVICE
     recorded_at: dt.datetime | None = None
+    # Stable device-generated id used to de-duplicate retried pings.
+    client_id: str | None = Field(default=None, max_length=64)
 
 
 class PingBatchCreate(BaseModel):

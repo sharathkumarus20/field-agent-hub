@@ -7,8 +7,11 @@
 // in-memory React state: the active trip id is persisted to AsyncStorage and the
 // auth token is rehydrated from secure storage before sending pings.
 //
-// Pings are POSTed straight to the backend from the task. Sends are best-effort
-// here; durable buffering for no-signal areas is handled separately.
+// Pings are durably buffered before being POSTed so that points collected in
+// no-signal areas (or before an app restart) are never lost: each batch is
+// appended to an on-device queue, then the whole queue is flushed. A failed
+// send leaves the points queued for the next batch or launch. Every ping carries
+// a stable client-generated id so the backend de-duplicates re-sent batches.
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
@@ -17,6 +20,12 @@ import { Platform } from "react-native";
 
 import { sendPings } from "@/src/api/trips.api";
 import { getToken, loadToken } from "@/src/lib/auth-token";
+import {
+  clearQueue,
+  loadQueue,
+  makePingId,
+  saveQueue,
+} from "@/src/lib/ping-queue";
 import type { PingInput } from "@/src/types";
 
 export const BACKGROUND_LOCATION_TASK = "fieldagent-background-location";
@@ -46,6 +55,31 @@ async function writeActiveTripId(tripId: string | null): Promise<void> {
   }
 }
 
+// Append the incoming pings to the trip's durable queue, then try to flush the
+// whole queue. On success the queue is cleared; on failure the points stay
+// buffered so the next batch (or app launch) retries them. The backend
+// de-duplicates by client_id, so re-sending an already-stored batch is safe.
+async function bufferAndFlush(
+  tripId: string,
+  incoming: PingInput[],
+): Promise<void> {
+  const existing = await loadQueue(tripId);
+  const pings = [...existing.pings, ...incoming];
+  // Persist first so a crash mid-send can't lose the just-collected points.
+  await saveQueue(tripId, { pings, sentCount: existing.sentCount });
+
+  if (pings.length === 0) return;
+  try {
+    const res = await sendPings(tripId, pings);
+    await saveQueue(tripId, {
+      pings: [],
+      sentCount: existing.sentCount + (res?.accepted ?? pings.length),
+    });
+  } catch {
+    // Keep the queue buffered for the next batch / launch.
+  }
+}
+
 // The task must be defined at module load (before the app finishes booting) so
 // the OS can route headless invocations to it. Not available on web.
 if (Platform.OS !== "web") {
@@ -62,7 +96,8 @@ if (Platform.OS !== "web") {
     if (!getToken()) await loadToken();
     if (!getToken()) return;
 
-    const batch: PingInput[] = locations.map((loc) => ({
+    const incoming: PingInput[] = locations.map((loc) => ({
+      client_id: makePingId(),
       lat: loc.coords.latitude,
       lng: loc.coords.longitude,
       accuracy: loc.coords.accuracy ?? null,
@@ -70,11 +105,7 @@ if (Platform.OS !== "web") {
       recorded_at: new Date(loc.timestamp || Date.now()).toISOString(),
     }));
 
-    try {
-      await sendPings(tripId, batch);
-    } catch {
-      // Best-effort: dropped points still surface as untracked segments.
-    }
+    await bufferAndFlush(tripId, incoming);
   });
 }
 
@@ -110,10 +141,28 @@ export async function startBackgroundTracking(tripId: string): Promise<void> {
   });
 }
 
-// Stops background updates and clears the persisted active trip.
+// Best-effort final flush of a trip's buffered pings, then drop the queue so a
+// completed trip doesn't leave a stale buffer behind. A send may fail here (the
+// trip is ending), but continuous in-trip flushing means the queue is normally
+// already drained by this point.
+async function flushAndClearQueue(tripId: string): Promise<void> {
+  const existing = await loadQueue(tripId);
+  if (existing.pings.length > 0) {
+    try {
+      await sendPings(tripId, existing.pings);
+    } catch {
+      /* trip may already be ended server-side */
+    }
+  }
+  await clearQueue(tripId);
+}
+
+// Stops background updates and clears the persisted active trip + its buffer.
 export async function stopBackgroundTracking(): Promise<void> {
+  const tripId = await readActiveTripId();
   if (!isBackgroundTrackingSupported()) {
     await writeActiveTripId(null);
+    if (tripId) await flushAndClearQueue(tripId);
     return;
   }
   if (await hasStarted()) {
@@ -124,6 +173,7 @@ export async function stopBackgroundTracking(): Promise<void> {
     }
   }
   await writeActiveTripId(null);
+  if (tripId) await flushAndClearQueue(tripId);
 }
 
 // Stops background updates ONLY if the running service belongs to the given

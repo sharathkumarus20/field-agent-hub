@@ -41,6 +41,21 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
 - Pin `react-native-webview` to the Expo-SDK-expected version (`npx expo install`
   reports it) or Metro warns on every start.
 
+## Offline-resilient GPS pings (no-signal areas)
+- Each ping carries a device-minted `client_id`; the backend de-dupes on
+  `(trip_id, client_id)` (unique constraint + pre-insert filter) so a batch
+  re-sent after a lost ack is never double-counted. `PingAccepted.accepted`
+  reflects only NEWLY stored points. `client_id`-less (legacy) pings always insert.
+- The on-device ping queue (`src/lib/ping-queue.ts`) is persisted in AsyncStorage
+  keyed by trip. The **background location task** (`src/lib/background-location.ts`)
+  owns sending: it appends each batch to the queue, then flushes the whole queue;
+  a failed send leaves points buffered for the next batch / app launch, so an
+  active trip survives restart without losing collected points. `useTripTracking`
+  no longer sends pings itself — it only manages the background service lifecycle.
+- Because the foreground-service task runs whenever the trip is ACTIVE (even with
+  the app open), it is the single ping path — don't reintroduce a foreground
+  flush in the hook or points get double-sent.
+
 ## Consent gating must be fail-closed
 - The root navigator only enters `(tabs)` after a **successful** consent-status
   fetch confirms `required === false`. On a pending/errored status fetch, do NOT

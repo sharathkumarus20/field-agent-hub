@@ -86,19 +86,44 @@ def add_pings(db: Session, trip: Trip, pings: list[PingCreate]) -> int:
             detail="Pings can only be recorded for an active trip",
         )
     now = utcnow()
-    records = [
-        TrackingPing(
-            trip_id=trip.id,
-            lat=p.lat,
-            lng=p.lng,
-            accuracy=p.accuracy,
-            source=p.source,
-            recorded_at=p.recorded_at or now,
+
+    # De-duplicate retried pings by their stable client_id. A client may resend
+    # a batch after a lost ack (no-signal areas), so points with a client_id
+    # already stored for this trip — or repeated within this batch — are skipped.
+    client_ids = [p.client_id for p in pings if p.client_id]
+    existing: set[str] = set()
+    if client_ids:
+        existing = set(
+            db.scalars(
+                select(TrackingPing.client_id).where(
+                    TrackingPing.trip_id == trip.id,
+                    TrackingPing.client_id.in_(client_ids),
+                )
+            ).all()
         )
-        for p in pings
-    ]
-    db.add_all(records)
-    db.commit()
+
+    seen_in_batch: set[str] = set()
+    records: list[TrackingPing] = []
+    for p in pings:
+        if p.client_id:
+            if p.client_id in existing or p.client_id in seen_in_batch:
+                continue
+            seen_in_batch.add(p.client_id)
+        records.append(
+            TrackingPing(
+                trip_id=trip.id,
+                client_id=p.client_id,
+                lat=p.lat,
+                lng=p.lng,
+                accuracy=p.accuracy,
+                source=p.source,
+                recorded_at=p.recorded_at or now,
+            )
+        )
+
+    if records:
+        db.add_all(records)
+        db.commit()
     return len(records)
 
 
