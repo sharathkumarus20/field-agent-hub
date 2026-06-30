@@ -12,13 +12,11 @@ import React, {
 
 import { getConsentStatus } from "@/src/api/consents.api";
 import { useAuth } from "@/src/store/auth-context";
+import {
+  type ConsentPhase,
+  isConsentRequired,
+} from "@/src/store/consent-gate";
 import type { ConsentStatus } from "@/src/types";
-
-// "idle"    — not signed in / no fetch attempted yet
-// "loading" — a status fetch is in flight
-// "ready"   — a status fetch succeeded; `required` is authoritative
-// "error"   — the last status fetch failed; gate fail-closed (never enter app)
-type ConsentPhase = "idle" | "loading" | "ready" | "error";
 
 interface ConsentContextValue {
   phase: ConsentPhase;
@@ -64,7 +62,7 @@ export function ConsentProvider({ children }: { children: React.ReactNode }) {
   }, [authStatus, refresh]);
 
   // Only trust a resolved "ready" status; otherwise treat consent as required.
-  const required = phase === "ready" ? (status?.required ?? true) : true;
+  const required = isConsentRequired(phase, status);
 
   const value = useMemo<ConsentContextValue>(
     () => ({ phase, status, required, refresh }),

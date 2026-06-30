@@ -18,6 +18,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ErrorScreen } from "@/src/components/ui/ErrorScreen";
 import { LoadingScreen } from "@/src/components/ui/LoadingScreen";
 import { AuthProvider, useAuth } from "@/src/store/auth-context";
+import { selectConsentGate } from "@/src/store/consent-gate";
 import { ConsentProvider, useConsent } from "@/src/store/consent-context";
 
 SplashScreen.preventAutoHideAsync();
@@ -32,20 +33,20 @@ function RootNavigator() {
   const { status } = useAuth();
   const { phase: consentPhase, required, refresh } = useConsent();
 
-  const signedIn = status === "signed-in";
+  const gate = selectConsentGate({
+    authStatus: status,
+    consentPhase,
+    consentRequired: required,
+  });
 
   // While auth resolves, or while a signed-in user's consent status is still
   // being fetched, show a spinner — never fall through to the app gate.
-  const resolving =
-    status === "loading" ||
-    (signedIn && (consentPhase === "loading" || consentPhase === "idle"));
-
-  if (resolving) {
+  if (gate === "loading") {
     return <LoadingScreen />;
   }
 
   // Fail-closed: if we could not confirm consent status, do NOT enter the app.
-  if (signedIn && consentPhase === "error") {
+  if (gate === "error") {
     return (
       <ErrorScreen
         message="We couldn't check your consent status. Please check your connection and try again."
@@ -56,15 +57,15 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={!signedIn}>
+      <Stack.Protected guard={gate === "auth"}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && required}>
+      <Stack.Protected guard={gate === "consent"}>
         <Stack.Screen name="(consent)" />
       </Stack.Protected>
 
-      <Stack.Protected guard={signedIn && !required}>
+      <Stack.Protected guard={gate === "app"}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="trip/new" options={{ presentation: "modal" }} />
         <Stack.Screen name="trip/[id]" />

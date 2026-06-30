@@ -35,3 +35,13 @@ sandbox limits + a consent-gating correctness requirement).
 trip-viewing/playback, and `curl` the trip lifecycle for GPS-dependent paths.
 Restart the Expo dev server only via `restart_workflow` (workflow
 `artifacts/mobile: expo`), never `npx expo`.
+
+## Unit testing the consent gate
+- `mobileapp` uses **vitest** (node env, `vitest.config.ts`, `pnpm --filter
+  @workspace/mobileapp run test`, registered as the `test` validation) ONLY for
+  dependency-free logic — it does not render Expo/RN screens. The compliance-
+  critical fail-closed gate lives in pure functions so it can be exhaustively
+  tested this way; the fetch-failure path can't be exercised against a healthy
+  dev backend, so prefer deterministic unit coverage over a live e2e for it.
+- **Why:** native RN/expo-router under vitest is a rabbit hole; extracting the
+  decision into pure selectors keeps the gate testable without that overhead.
