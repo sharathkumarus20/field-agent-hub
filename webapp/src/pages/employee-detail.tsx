@@ -87,6 +87,7 @@ export default function EmployeeDetail() {
                     <TableHead>Destination</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Started</TableHead>
+                    <TableHead>Ended</TableHead>
                     <TableHead className="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -105,6 +106,9 @@ export default function EmployeeDetail() {
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {trip.started_at ? format(new Date(trip.started_at), "MMM d, h:mm a") : "-"}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {trip.ended_at ? format(new Date(trip.ended_at), "MMM d, h:mm a") : "-"}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button variant="ghost" size="sm" asChild>

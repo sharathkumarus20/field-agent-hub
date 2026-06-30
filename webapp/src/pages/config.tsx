@@ -4,28 +4,47 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShieldCheck } from "lucide-react";
+
+const PRESETS = [
+  { value: "1", label: "Daily" },
+  { value: "7", label: "Every 7 days" },
+  { value: "30", label: "Every 30 days" },
+] as const;
+
+const PRESET_VALUES = PRESETS.map((p) => p.value);
 
 export default function Config() {
   const { data: config, isLoading } = useConfiguration();
   const updateConfig = useUpdateConfiguration();
   const { toast } = useToast();
 
-  const [intervalDays, setIntervalDays] = useState<string>("");
+  // "preset" holds the selected radio value: one of PRESET_VALUES or "custom".
+  const [preset, setPreset] = useState<string>("7");
+  const [customDays, setCustomDays] = useState<string>("");
 
   useEffect(() => {
     if (config) {
-      setIntervalDays(config.consent_interval_days.toString());
+      const days = config.consent_interval_days.toString();
+      if (PRESET_VALUES.includes(days as (typeof PRESET_VALUES)[number])) {
+        setPreset(days);
+        setCustomDays("");
+      } else {
+        setPreset("custom");
+        setCustomDays(days);
+      }
     }
   }, [config]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const days = parseInt(intervalDays, 10);
+    const raw = preset === "custom" ? customDays : preset;
+    const days = parseInt(raw, 10);
     if (isNaN(days) || days < 1) {
-      toast({ title: "Invalid value", description: "Must be at least 1 day", variant: "destructive" });
+      toast({ title: "Invalid value", description: "Enter a custom interval of at least 1 day", variant: "destructive" });
       return;
     }
 
@@ -57,19 +76,43 @@ export default function Config() {
         <form onSubmit={handleSave}>
           <CardContent>
             {isLoading ? (
-              <Skeleton className="h-10 w-full max-w-xs" />
+              <Skeleton className="h-32 w-full max-w-xs" />
             ) : (
-              <div className="space-y-3 max-w-xs">
-                <Label htmlFor="interval">Re-consent Interval (Days)</Label>
-                <Input 
-                  id="interval" 
-                  type="number" 
-                  min="1" 
-                  value={intervalDays}
-                  onChange={e => setIntervalDays(e.target.value)}
-                  required
-                  data-testid="input-consent-interval"
-                />
+              <div className="space-y-4">
+                <Label>Re-consent Interval</Label>
+                <RadioGroup
+                  value={preset}
+                  onValueChange={setPreset}
+                  className="space-y-2"
+                  data-testid="radio-consent-interval"
+                >
+                  {PRESETS.map((p) => (
+                    <div key={p.value} className="flex items-center space-x-2">
+                      <RadioGroupItem value={p.value} id={`preset-${p.value}`} data-testid={`radio-preset-${p.value}`} />
+                      <Label htmlFor={`preset-${p.value}`} className="font-normal cursor-pointer">{p.label}</Label>
+                    </div>
+                  ))}
+                  <div className="flex items-center space-x-2">
+                    <RadioGroupItem value="custom" id="preset-custom" data-testid="radio-preset-custom" />
+                    <Label htmlFor="preset-custom" className="font-normal cursor-pointer">Custom</Label>
+                  </div>
+                </RadioGroup>
+
+                {preset === "custom" && (
+                  <div className="space-y-2 max-w-xs pl-6">
+                    <Label htmlFor="custom-days">Custom interval (days)</Label>
+                    <Input
+                      id="custom-days"
+                      type="number"
+                      min="1"
+                      value={customDays}
+                      onChange={(e) => setCustomDays(e.target.value)}
+                      required
+                      data-testid="input-consent-interval"
+                    />
+                  </div>
+                )}
+
                 <p className="text-xs text-muted-foreground">
                   Agents will be blocked from starting trips until they re-consent after this period.
                 </p>

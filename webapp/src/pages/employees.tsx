@@ -19,13 +19,19 @@ export default function Employees() {
   const { toast } = useToast();
 
   const [search, setSearch] = useState("");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [formData, setFormData] = useState({ name: "", phone_number: "", branch_id: "" });
 
-  const filteredEmployees = employees?.filter(emp => 
-    emp.name.toLowerCase().includes(search.toLowerCase()) || 
-    emp.phone_number.includes(search)
-  ) ?? [];
+  const filteredEmployees = employees?.filter(emp => {
+    const matchesSearch =
+      emp.name.toLowerCase().includes(search.toLowerCase()) ||
+      emp.phone_number.includes(search);
+    const matchesBranch =
+      branchFilter === "all" ||
+      (branchFilter === "unassigned" ? !emp.branch_id : emp.branch_id === branchFilter);
+    return matchesSearch && matchesBranch;
+  }) ?? [];
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,14 +117,28 @@ export default function Employees() {
         </Dialog>
       </div>
 
-      <div className="flex items-center space-x-2 bg-card p-2 rounded-lg border">
-        <Search className="w-4 h-4 text-muted-foreground ml-2" />
-        <Input 
-          className="border-0 shadow-none focus-visible:ring-0" 
-          placeholder="Search by name or phone..." 
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <div className="flex items-center space-x-2 bg-card p-2 rounded-lg border flex-1">
+          <Search className="w-4 h-4 text-muted-foreground ml-2" />
+          <Input
+            className="border-0 shadow-none focus-visible:ring-0"
+            placeholder="Search by name or phone..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={branchFilter} onValueChange={setBranchFilter}>
+          <SelectTrigger className="w-full sm:w-56" data-testid="select-branch-filter">
+            <SelectValue placeholder="All branches" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All branches</SelectItem>
+            <SelectItem value="unassigned">Unassigned</SelectItem>
+            {branches?.map(b => (
+              <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="rounded-md border bg-card overflow-hidden">
