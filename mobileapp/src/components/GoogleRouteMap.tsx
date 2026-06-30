@@ -1,0 +1,321 @@
+import { Feather } from "@expo/vector-icons";
+import React, { useEffect, useMemo, useRef } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { WebView } from "react-native-webview";
+
+import { useColors } from "@/hooks/useColors";
+import { env } from "@/src/lib/env";
+import type { RouteResponse } from "@/src/types";
+
+interface GoogleRouteMapProps {
+  route: RouteResponse | null;
+  /** Index into route.points to highlight (trip playback). */
+  playbackIndex?: number;
+  height?: number;
+}
+
+function isUntracked(type: string): boolean {
+  return /untrack|gap/i.test(type);
+}
+
+interface MapColors {
+  tracked: string;
+  untracked: string;
+  start: string;
+  end: string;
+  playback: string;
+  background: string;
+}
+
+/**
+ * Builds the self-contained HTML document that renders the route with the
+ * Google Maps JavaScript API. All geometry is real lat/lng (no projection):
+ * tracked legs are solid, untracked legs (GPS gaps) are dashed amber, and a
+ * playback marker can be moved by calling `window.setPlayback(index)` via the
+ * WebView's `injectJavaScript`.
+ *
+ * The API key is interpolated from env only — never hardcoded.
+ */
+function buildHtml(
+  route: RouteResponse,
+  apiKey: string,
+  colors: MapColors,
+  initialIndex: number,
+): string {
+  const points = route.points.map((p) => ({ lat: p.lat, lng: p.lng }));
+  const segments = route.segments.map((seg) => ({
+    start: { lat: seg.start.lat, lng: seg.start.lng },
+    end: { lat: seg.end.lat, lng: seg.end.lng },
+    untracked: isUntracked(seg.type),
+  }));
+
+  const payload = JSON.stringify({ points, segments, colors, initialIndex });
+  const scriptSrc = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
+    apiKey,
+  )}&callback=initRouteMap`;
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <style>
+      html, body, #map { height: 100%; margin: 0; padding: 0; }
+      #map { background: ${colors.background}; }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script>
+      var DATA = ${payload};
+      var map = null;
+      var playbackMarker = null;
+
+      function makeDot(color, scale) {
+        return {
+          path: google.maps.SymbolPath.CIRCLE,
+          fillColor: color,
+          fillOpacity: 1,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+          scale: scale,
+        };
+      }
+
+      function drawRoute() {
+        var bounds = new google.maps.LatLngBounds();
+        DATA.points.forEach(function (p) { bounds.extend(p); });
+
+        if (DATA.segments.length > 0) {
+          DATA.segments.forEach(function (seg) {
+            bounds.extend(seg.start);
+            bounds.extend(seg.end);
+            if (seg.untracked) {
+              new google.maps.Polyline({
+                path: [seg.start, seg.end],
+                map: map,
+                strokeOpacity: 0,
+                icons: [{
+                  icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: DATA.colors.untracked, scale: 3 },
+                  offset: '0',
+                  repeat: '16px',
+                }],
+              });
+            } else {
+              new google.maps.Polyline({
+                path: [seg.start, seg.end],
+                map: map,
+                strokeColor: DATA.colors.tracked,
+                strokeOpacity: 1,
+                strokeWeight: 5,
+              });
+            }
+          });
+        } else if (DATA.points.length > 1) {
+          new google.maps.Polyline({
+            path: DATA.points,
+            map: map,
+            strokeColor: DATA.colors.tracked,
+            strokeOpacity: 1,
+            strokeWeight: 5,
+          });
+        }
+
+        if (DATA.points.length > 0) {
+          new google.maps.Marker({
+            position: DATA.points[0],
+            map: map,
+            icon: makeDot(DATA.colors.start, 7),
+            zIndex: 2,
+          });
+          new google.maps.Marker({
+            position: DATA.points[DATA.points.length - 1],
+            map: map,
+            icon: makeDot(DATA.colors.end, 7),
+            zIndex: 2,
+          });
+        }
+
+        if (DATA.points.length === 1) {
+          map.setCenter(DATA.points[0]);
+          map.setZoom(15);
+        } else if (DATA.points.length > 1) {
+          map.fitBounds(bounds, 48);
+        }
+
+        setPlayback(DATA.initialIndex);
+      }
+
+      window.setPlayback = function (index) {
+        if (!map) return;
+        if (index == null || index < 0 || index >= DATA.points.length) {
+          if (playbackMarker) { playbackMarker.setMap(null); playbackMarker = null; }
+          return;
+        }
+        var pos = DATA.points[index];
+        if (!playbackMarker) {
+          playbackMarker = new google.maps.Marker({
+            position: pos,
+            map: map,
+            icon: makeDot(DATA.colors.playback, 6),
+            zIndex: 3,
+          });
+        } else {
+          playbackMarker.setPosition(pos);
+        }
+      };
+
+      window.initRouteMap = function () {
+        var center = DATA.points.length > 0 ? DATA.points[0] : { lat: 0, lng: 0 };
+        map = new google.maps.Map(document.getElementById('map'), {
+          center: center,
+          zoom: 13,
+          disableDefaultUI: true,
+          zoomControl: true,
+          gestureHandling: 'greedy',
+          clickableIcons: false,
+        });
+        drawRoute();
+      };
+    </script>
+    <script async defer src="${scriptSrc}"></script>
+  </body>
+</html>`;
+}
+
+/**
+ * Real Google Maps route renderer (used when EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is
+ * set). Renders the Google Maps JavaScript API inside a WebView so the same
+ * implementation works on a device without a native map SDK or config plugin.
+ * Tracked vs untracked styling and trip playback mirror the placeholder map.
+ *
+ * Native platforms only: react-native-webview has no web build, so on the web
+ * preview the placeholder map is used instead (see RouteMap / getMapProvider).
+ */
+export function GoogleRouteMap({ route, playbackIndex, height = 280 }: GoogleRouteMapProps) {
+  const colors = useColors();
+  const webRef = useRef<WebView>(null);
+  const readyRef = useRef(false);
+
+  const mapColors = useMemo<MapColors>(
+    () => ({
+      tracked: colors.tracked,
+      untracked: colors.untracked,
+      start: colors.success,
+      end: colors.destructive,
+      playback: colors.primary,
+      background: colors.muted,
+    }),
+    [colors],
+  );
+
+  const html = useMemo(
+    () =>
+      route
+        ? buildHtml(route, env.googleMapsApiKey, mapColors, playbackIndex ?? -1)
+        : null,
+    // playbackIndex intentionally excluded: it is pushed via injectJavaScript so
+    // the map is not rebuilt (and tiles not reloaded) on every playback step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [route, mapColors],
+  );
+
+  useEffect(() => {
+    readyRef.current = false;
+  }, [html]);
+
+  useEffect(() => {
+    if (!readyRef.current || !webRef.current) return;
+    const idx = playbackIndex ?? -1;
+    webRef.current.injectJavaScript(
+      `window.setPlayback && window.setPlayback(${idx}); true;`,
+    );
+  }, [playbackIndex]);
+
+  if (!route || route.points.length === 0 || !html) {
+    return (
+      <View
+        style={[
+          styles.container,
+          {
+            height,
+            backgroundColor: colors.muted,
+            borderColor: colors.border,
+            borderRadius: colors.radius + 4,
+          },
+        ]}
+      >
+        <View style={styles.empty} pointerEvents="none">
+          <Feather name="map-pin" size={28} color={colors.mutedForeground} />
+          <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+            No location points yet
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.container,
+        {
+          height,
+          backgroundColor: colors.muted,
+          borderColor: colors.border,
+          borderRadius: colors.radius + 4,
+        },
+      ]}
+    >
+      <WebView
+        ref={webRef}
+        originWhitelist={["*"]}
+        source={{ html }}
+        style={styles.webview}
+        javaScriptEnabled
+        domStorageEnabled
+        scrollEnabled={false}
+        androidLayerType={Platform.OS === "android" ? "hardware" : undefined}
+        onLoadEnd={() => {
+          readyRef.current = true;
+          const idx = playbackIndex ?? -1;
+          webRef.current?.injectJavaScript(
+            `window.setPlayback && window.setPlayback(${idx}); true;`,
+          );
+        }}
+      />
+      <View
+        style={[styles.providerTag, { backgroundColor: colors.card, borderColor: colors.border }]}
+        pointerEvents="none"
+      >
+        <Feather name="map" size={12} color={colors.mutedForeground} />
+        <Text style={[styles.providerText, { color: colors.mutedForeground }]}>Map</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { width: "100%", overflow: "hidden", borderWidth: 1 },
+  webview: { flex: 1, backgroundColor: "transparent" },
+  empty: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  emptyText: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  providerTag: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  providerText: { fontFamily: "Inter_500Medium", fontSize: 11 },
+});

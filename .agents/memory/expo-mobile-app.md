@@ -32,6 +32,15 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
 - `defineTask` and `startLocationUpdatesAsync` are guarded by `Platform.OS !==
   "web"` — web preview can't run them; the trip screen shows "not available".
 
+## Map provider is native-only
+- The real Google Maps provider (used when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is
+  set) renders the Maps JS API inside a `react-native-webview`. That package has
+  NO web build (it shows "does not support this platform" on web), so `RouteMap`
+  gates the Google provider on `Platform.OS !== "web"` — the web preview always
+  uses the SVG placeholder. Don't expect the real map to appear in web preview.
+- Pin `react-native-webview` to the Expo-SDK-expected version (`npx expo install`
+  reports it) or Metro warns on every start.
+
 ## Consent gating must be fail-closed
 - The root navigator only enters `(tabs)` after a **successful** consent-status
   fetch confirms `required === false`. On a pending/errored status fetch, do NOT

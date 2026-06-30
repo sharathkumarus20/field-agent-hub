@@ -1,9 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import React, { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import { useColors } from "@/hooks/useColors";
+import { GoogleRouteMap } from "@/src/components/GoogleRouteMap";
 import { getMapProvider, makeProjector } from "@/src/lib/maps";
 import type { RouteResponse } from "@/src/types";
 
@@ -19,16 +20,33 @@ function isUntracked(type: string): boolean {
 }
 
 /**
+ * Trip route renderer.
+ *
+ * Chooses a map provider at runtime: when EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is
+ * set (and on a native platform), the real Google Maps provider renders the
+ * route; otherwise the self-contained SVG placeholder is used. Both preserve
+ * tracked vs untracked styling and trip playback — see src/lib/maps.ts.
+ */
+export function RouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) {
+  // react-native-webview has no web build, so the real Google provider is only
+  // used on native platforms. The web preview always falls back to the SVG
+  // placeholder (full device/map flows require an Expo Go / device build).
+  if (getMapProvider() === "google" && Platform.OS !== "web") {
+    return <GoogleRouteMap route={route} playbackIndex={playbackIndex} height={height} />;
+  }
+
+  return <PlaceholderRouteMap route={route} playbackIndex={playbackIndex} height={height} />;
+}
+
+/**
  * Placeholder route renderer.
  *
  * Draws the trip route with react-native-svg (no map SDK / API key required).
  * Tracked legs are solid; untracked legs (GPS gaps) are dashed and amber so
- * they are clearly distinguishable. Swap in a real provider once a Google Maps
- * key is configured — see src/lib/maps.ts.
+ * they are clearly distinguishable.
  */
-export function RouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) {
+function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) {
   const colors = useColors();
-  const provider = getMapProvider();
 
   const SIZE = 1000; // SVG viewBox is a 1000x1000 square; container scales it.
 
@@ -187,7 +205,7 @@ export function RouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) 
       >
         <Feather name="map" size={12} color={colors.mutedForeground} />
         <Text style={[styles.providerText, { color: colors.mutedForeground }]}>
-          {provider === "google" ? "Map" : "Schematic route"}
+          Schematic route
         </Text>
       </View>
     </View>
