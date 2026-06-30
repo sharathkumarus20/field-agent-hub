@@ -8,7 +8,7 @@ _Three independent projects, each with its own tooling and env config. Populate 
 
 - `backend/` — FastAPI + Postgres (Python). Runs as the `api-server` artifact (uvicorn) under the shared proxy at `/api`. Locally: `cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}`. Migrations: `cd backend && alembic upgrade head` (generate: `alembic revision --autogenerate -m "msg"`). Requires `DATABASE_URL`; JWT signing reads `JWT_SECRET` (falls back to `SESSION_SECRET`). API docs at `/api/docs`, health at `/api/healthz`.
 - `webapp/` — React/Vite web admin (`@workspace/webapp`). Runs as the `web-admin` artifact under the shared proxy at `/`. Reads `VITE_API_BASE_URL` (default `/api`) from its env files — never hardcoded. Type-check: `pnpm --filter @workspace/webapp run typecheck`. Build: `pnpm --filter @workspace/webapp run build` (outputs `dist/public`; requires `PORT` + `BASE_PATH`, which the workflow/Dockerfile provide). Do NOT run `pnpm dev` at the repo root. Docker build context is the monorepo root: `docker build -f webapp/Dockerfile -t web-admin .`.
-- `mobileapp/` — Expo React Native app. Expo/EAS commands live here.
+- `mobileapp/` — Expo React Native app (`@workspace/mobileapp`). Runs as the `mobile` artifact; `artifacts/mobile` is a thin host shim whose workflow delegates to this package (mirrors `web-admin` → `webapp`). Dev: `pnpm --filter @workspace/mobileapp run dev` (Expo dev server). Type-check: `pnpm --filter @workspace/mobileapp run typecheck`. API base URL is env-driven via `src/lib/env.ts` (never hardcoded); reads `EXPO_PUBLIC_*` only, with `.env.development/.staging/.production`. Expo/EAS commands live here.
 - `deploy/` — docker-compose + nginx orchestration, used only at deployment.
 
 ## Stack
@@ -38,7 +38,7 @@ Three completely isolated, independent projects plus a deploy folder:
 Platform for bank/operations admins to oversee customer-service field agents.
 
 - **Web Admin** (`webapp/`, live): admins log in (self-signup is disabled on the backend — admins are provisioned), register field employees (name/phone/branch), manage branches, and monitor field movement. Includes an overview dashboard (active trips, employee/branch counts, live movement feed), an employee list with detail pages, per-trip route maps that visibly mark untracked segments with trip playback, and a configuration page for the consent re-prompt interval. The map is behind a pluggable abstraction with a placeholder until a Google Maps key is supplied.
-- **Mobile** (`mobileapp/`, pending): field-agent app (trips, tracking, consent).
+- **Mobile** (`mobileapp/`, live): field-agent Expo app (Android target). Agents sign in with their provisioned work phone via OTP (unknown phones rejected; dev OTP shown on the verify screen), accept DPDP + SIM-tracking consent (re-prompted on the admin-configured interval), then view a personal dashboard, manage their profile, and run trips: pick transport, create/start/end a trip, stream foreground GPS pings (`expo-location`), and review completed trips on a route map with untracked segments marked and step-through playback. Map is behind a pluggable abstraction with an SVG placeholder until `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is supplied.
 
 ## User preferences
 
@@ -53,6 +53,7 @@ Platform for bank/operations admins to oversee customer-service field agents.
 - Backend self-signup is disabled (`POST /api/auth/admin/signup` → 403). Admins are provisioned directly; the web signup page cannot create accounts.
 - webapp routing (wouter): a single wildcard route like `path="/:rest*"` only matches single-segment paths, so multi-segment deep links (`/employees/:id`, `/trips/:id`) silently render nothing (no error, blank screen). Use an outer `Switch` with a default `<Route>` (no `path`) wrapping the shell + inner `Switch`, not a wildcard. A top-level `ErrorBoundary` guards against blank-screen render errors.
 - `webapp` build/typecheck need `PORT` and `BASE_PATH` env (vite.config throws otherwise). The workflow and Dockerfile provide them; from bash, prefer `typecheck` over `build`.
+- `mobileapp` (Expo): native `expo-location` is unavailable in the web preview, so starting/ending a trip from web surfaces a clear message — full GPS flows require Expo Go / a device. Restart the Expo dev server only via the `restart_workflow` tool (workflow `artifacts/mobile: expo`), never `npx expo`. Backend route segment `type` is lowercase `"tracked"`/`"untracked"`; detect untracked via `/untrack|gap/i`. The map uses an SVG placeholder until `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set.
 
 ## Pointers
 

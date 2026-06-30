@@ -1,0 +1,119 @@
+// Shared TypeScript types mirroring the backend API read models.
+// These intentionally live in the mobile project only (strict isolation) —
+// they are hand-maintained against the FastAPI schemas, not generated.
+
+export interface Branch {
+  id: string;
+  name: string;
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  phone_number: string;
+  branch_id: string;
+  is_active: boolean;
+  branch?: Branch | null;
+}
+
+export interface OtpRequestResponse {
+  message: string;
+  expires_in_minutes: number;
+  dev_otp?: string | null;
+}
+
+export interface EmployeeAuthResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_minutes: number;
+  employee: Employee;
+}
+
+export type ConsentTypeKey = "DPDP" | "SIM_TRACKING";
+
+export interface ConsentStatus {
+  required: boolean;
+  interval_days: number;
+  types_needed: string[];
+  dpdp_granted_at?: string | null;
+  sim_granted_at?: string | null;
+}
+
+export interface ConsentRecord {
+  id: string;
+  consent_type: ConsentTypeKey;
+  granted: boolean;
+  created_at: string;
+}
+
+export type TripStatus = "CREATED" | "ACTIVE" | "COMPLETED" | "CANCELLED";
+export type PingSource = "DEVICE" | "SIM";
+
+export interface Trip {
+  id: string;
+  employee_id: string;
+  mode_of_transport: string;
+  destination_text: string;
+  destination_lat?: number | null;
+  destination_lng?: number | null;
+  start_lat?: number | null;
+  start_lng?: number | null;
+  end_lat?: number | null;
+  end_lng?: number | null;
+  status: TripStatus;
+  started_at?: string | null;
+  ended_at?: string | null;
+  created_at: string;
+  employee?: Employee | null;
+}
+
+export interface TripCreateInput {
+  mode_of_transport: string;
+  destination_text: string;
+  destination_lat?: number | null;
+  destination_lng?: number | null;
+}
+
+export interface TripLocation {
+  lat: number;
+  lng: number;
+}
+
+export interface PingInput {
+  lat: number;
+  lng: number;
+  accuracy?: number | null;
+  source?: PingSource;
+  recorded_at?: string | null;
+}
+
+export interface PingAccepted {
+  accepted: number;
+}
+
+export interface RoutePoint {
+  lat: number;
+  lng: number;
+  recorded_at: string;
+  source: string;
+  accuracy?: number | null;
+}
+
+export interface RouteSegment {
+  type: string;
+  start: RoutePoint;
+  end: RoutePoint;
+  distance_km: number;
+  duration_seconds: number;
+}
+
+export interface RouteResponse {
+  trip_id: string;
+  points: RoutePoint[];
+  segments: RouteSegment[];
+  point_count: number;
+  untracked_segment_count: number;
+  total_distance_km: number;
+  tracked_distance_km: number;
+  untracked_distance_km: number;
+}

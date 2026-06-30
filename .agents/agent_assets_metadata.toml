@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "tPWV0mtuHpTvr5HdADipo"
+uri = "file://mobileapp/assets/images/icon.png"
+type = "image"
+title = "field agent app icon"

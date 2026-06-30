@@ -1,1 +1,2 @@
 - [wouter routing blank screen](wouter-routing.md) — a single `:param*` wildcard catch-all silently renders nothing for multi-segment deep links; use a no-path default `<Route>`.
+- [Field Agent Expo app](expo-mobile-app.md) — testing mobileapp on web preview (location unavailable, dev OTP on-screen), test user, and route-segment contract.

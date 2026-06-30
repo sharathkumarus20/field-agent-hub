@@ -1,0 +1,37 @@
+---
+name: Field Agent Expo mobile app
+description: Non-obvious constraints when developing/testing the mobileapp Expo app on Replit
+---
+
+# Field Agent mobile app (`mobileapp/` → artifact `mobile`)
+
+## Testing on the web preview
+- The Expo app renders on web via Metro, so `runTest` (Playwright) can drive it.
+- Native `expo-location` does NOT work in the web preview. Starting/ending a trip
+  from web surfaces a clear message instead of crashing. Full GPS flows need
+  Expo Go / a device — do not treat the web "location unavailable" path as a bug.
+- Phone+OTP login IS testable on web because in dev mode the backend returns the
+  OTP and the verify screen displays it as "Development code: NNNNNN". A test
+  agent reads that code off-screen and enters it.
+- Use a provisioned test employee (query the dev DB for one). A freshly seeded
+  employee may already be consented (status `required:false`); to exercise the
+  consent screens, reset that employee's consent rows in the DB first.
+
+## Backend route contract (consumed by RouteMap / trip detail)
+- `GET /api/trips/{id}/route` segment `type` is lowercase `"tracked"`/`"untracked"`.
+  Detect untracked via `/untrack|gap/i`. `segments.length === points.length - 1`.
+
+## Consent gating must be fail-closed
+- The root navigator only enters `(tabs)` after a **successful** consent-status
+  fetch confirms `required === false`. On a pending/errored status fetch, do NOT
+  fall through to the app — show a loading/error state. A `?? false` default on
+  `required` is fail-open and was a bug.
+
+**Why:** these cost repeated trial-and-error to discover and are not visible from
+the code alone (they depend on the running backend's behavior + the web-preview
+sandbox limits + a consent-gating correctness requirement).
+
+**How to apply:** when verifying mobile changes, use `runTest` for auth/dashboard/
+trip-viewing/playback, and `curl` the trip lifecycle for GPS-dependent paths.
+Restart the Expo dev server only via `restart_workflow` (workflow
+`artifacts/mobile: expo`), never `npx expo`.

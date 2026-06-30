@@ -1,0 +1,376 @@
+import { Feather } from "@expo/vector-icons";
+import * as Location from "expo-location";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useColors } from "@/hooks/useColors";
+import { ApiError } from "@/src/api/client";
+import { RouteMap } from "@/src/components/RouteMap";
+import { Badge } from "@/src/components/ui/Badge";
+import { Button } from "@/src/components/ui/Button";
+import { Card } from "@/src/components/ui/Card";
+import { LoadingScreen } from "@/src/components/ui/LoadingScreen";
+import {
+  useEndTrip,
+  useStartTrip,
+  useTrip,
+  useTripRoute,
+} from "@/src/hooks/queries";
+import { useTripTracking } from "@/src/hooks/useTripTracking";
+import {
+  TRIP_STATUS_META,
+  formatDistanceKm,
+  formatDateTime,
+  formatTime,
+  transportLabel,
+} from "@/src/lib/format";
+
+async function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
+  if (Platform.OS === "web") {
+    throw new Error("Location isn't available in the web preview.");
+  }
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== "granted") {
+    throw new Error("Location permission is required to update a trip.");
+  }
+  const pos = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+  });
+  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+}
+
+function MetaItem({ label, value }: { label: string; value: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.metaItem}>
+      <Text style={[styles.metaLabel, { color: colors.mutedForeground }]}>
+        {label}
+      </Text>
+      <Text style={[styles.metaValue, { color: colors.foreground }]}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+export default function TripDetailScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const tripId = id ?? "";
+
+  const trip = useTrip(tripId, { refetchInterval: 0 });
+  const isActive = trip.data?.status === "ACTIVE";
+
+  // Poll the route while tracking so the live path grows on screen.
+  const route = useTripRoute(tripId, {
+    refetchInterval: isActive ? 12000 : 0,
+  });
+
+  const startTrip = useStartTrip(tripId);
+  const endTrip = useEndTrip(tripId);
+  const [busy, setBusy] = useState(false);
+
+  const tracking = useTripTracking({
+    tripId,
+    active: isActive,
+    onError: useCallback((message: string) => {
+      Alert.alert("Tracking", message);
+    }, []),
+  });
+
+  // Playback (for completed trips).
+  const points = route.data?.points ?? [];
+  const [playIndex, setPlayIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const playRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const isCompleted = trip.data?.status === "COMPLETED";
+
+  useEffect(() => {
+    if (!playing) return;
+    if (points.length < 2) {
+      setPlaying(false);
+      return;
+    }
+    playRef.current = setInterval(() => {
+      setPlayIndex((i) => {
+        if (i >= points.length - 1) {
+          setPlaying(false);
+          return points.length - 1;
+        }
+        return i + 1;
+      });
+    }, 700);
+    return () => {
+      if (playRef.current) clearInterval(playRef.current);
+    };
+  }, [playing, points.length]);
+
+  const playbackIndex = isCompleted
+    ? playIndex
+    : isActive && points.length > 0
+      ? points.length - 1
+      : undefined;
+
+  async function handleStart() {
+    setBusy(true);
+    try {
+      const loc = await getCurrentLocation();
+      await startTrip.mutateAsync(loc);
+      await Promise.all([trip.refetch(), route.refetch()]);
+    } catch (err) {
+      Alert.alert(
+        "Couldn't start trip",
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleEnd() {
+    Alert.alert("End trip", "Mark this trip as completed?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "End trip",
+        style: "destructive",
+        onPress: async () => {
+          setBusy(true);
+          try {
+            const loc = await getCurrentLocation();
+            await endTrip.mutateAsync(loc);
+            await Promise.all([trip.refetch(), route.refetch()]);
+          } catch (err) {
+            Alert.alert(
+              "Couldn't end trip",
+              err instanceof ApiError || err instanceof Error
+                ? err.message
+                : "Please try again.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  }
+
+  if (trip.isLoading || !trip.data) {
+    if (trip.isError) {
+      return (
+        <View style={[styles.flex, styles.center, { backgroundColor: colors.background }]}>
+          <Text style={{ color: colors.mutedForeground }}>
+            Couldn't load this trip.
+          </Text>
+          <Button label="Go back" variant="ghost" onPress={() => router.back()} fullWidth={false} />
+        </View>
+      );
+    }
+    return <LoadingScreen message="Loading trip…" />;
+  }
+
+  const data = trip.data;
+  const meta = TRIP_STATUS_META[data.status];
+  const routeData = route.data ?? null;
+
+  return (
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
+          <Feather name="arrow-left" size={22} color={colors.foreground} />
+        </Pressable>
+        <Text style={[styles.topTitle, { color: colors.foreground }]} numberOfLines={1}>
+          Trip details
+        </Text>
+        <View style={styles.backBtn} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.titleRow}>
+          <Text style={[styles.destination, { color: colors.foreground }]}>
+            {data.destination_text}
+          </Text>
+          <Badge label={meta.label} tone={meta.tone} />
+        </View>
+
+        {isActive ? (
+          <View style={[styles.liveBar, { backgroundColor: colors.accent }]}>
+            <View style={[styles.dot, { backgroundColor: colors.primary }]} />
+            <Text style={[styles.liveText, { color: colors.accentForeground }]}>
+              {tracking.tracking
+                ? `Tracking live · ${tracking.pingCount} points sent`
+                : "Starting location tracking…"}
+            </Text>
+          </View>
+        ) : null}
+
+        <RouteMap route={routeData} playbackIndex={playbackIndex} />
+
+        {isCompleted && points.length > 1 ? (
+          <Card style={styles.playback}>
+            <View style={styles.playbackRow}>
+              <Button
+                label={playing ? "Pause" : playIndex >= points.length - 1 ? "Replay" : "Play"}
+                fullWidth={false}
+                variant="secondary"
+                icon={
+                  <Feather
+                    name={playing ? "pause" : "play"}
+                    size={16}
+                    color={colors.secondaryForeground}
+                  />
+                }
+                onPress={() => {
+                  if (playIndex >= points.length - 1) setPlayIndex(0);
+                  setPlaying((p) => !p);
+                }}
+              />
+              <Text style={[styles.playbackCount, { color: colors.mutedForeground }]}>
+                {playIndex + 1} / {points.length}
+              </Text>
+            </View>
+            <View style={[styles.track, { backgroundColor: colors.border }]}>
+              <View
+                style={[
+                  styles.trackFill,
+                  {
+                    backgroundColor: colors.primary,
+                    width: `${((playIndex + 1) / points.length) * 100}%`,
+                  },
+                ]}
+              />
+            </View>
+            {points[playIndex] ? (
+              <Text style={[styles.playbackTime, { color: colors.mutedForeground }]}>
+                {formatDateTime(points[playIndex].recorded_at)}
+              </Text>
+            ) : null}
+          </Card>
+        ) : null}
+
+        {routeData && routeData.untracked_segment_count > 0 ? (
+          <View style={[styles.warning, { backgroundColor: colors.card, borderColor: colors.warning }]}>
+            <Feather name="alert-triangle" size={16} color={colors.warning} />
+            <Text style={[styles.warningText, { color: colors.foreground }]}>
+              {routeData.untracked_segment_count} untracked{" "}
+              {routeData.untracked_segment_count === 1 ? "segment" : "segments"} ·{" "}
+              {formatDistanceKm(routeData.untracked_distance_km)} without GPS coverage.
+            </Text>
+          </View>
+        ) : null}
+
+        <Card style={styles.metaCard}>
+          <View style={styles.metaGrid}>
+            <MetaItem label="Transport" value={transportLabel(data.mode_of_transport)} />
+            <MetaItem label="Status" value={meta.label} />
+            <MetaItem label="Started" value={formatTime(data.started_at)} />
+            <MetaItem label="Ended" value={formatTime(data.ended_at)} />
+          </View>
+          {routeData ? (
+            <>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <View style={styles.metaGrid}>
+                <MetaItem label="Total distance" value={formatDistanceKm(routeData.total_distance_km)} />
+                <MetaItem label="Tracked" value={formatDistanceKm(routeData.tracked_distance_km)} />
+                <MetaItem label="Untracked" value={formatDistanceKm(routeData.untracked_distance_km)} />
+                <MetaItem label="GPS points" value={String(routeData.point_count)} />
+              </View>
+            </>
+          ) : null}
+        </Card>
+
+        {data.status === "CREATED" ? (
+          <Button
+            label="Start trip"
+            onPress={handleStart}
+            loading={busy || startTrip.isPending}
+            icon={<Feather name="play" size={18} color={colors.primaryForeground} />}
+          />
+        ) : null}
+
+        {isActive ? (
+          <Button
+            label="End trip"
+            variant="destructive"
+            onPress={handleEnd}
+            loading={busy || endTrip.isPending}
+            icon={<Feather name="square" size={16} color={colors.destructiveForeground} />}
+          />
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  center: { alignItems: "center", justifyContent: "center", gap: 12 },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  backBtn: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+  topTitle: { fontFamily: "Inter_600SemiBold", fontSize: 17 },
+  content: { paddingHorizontal: 20, gap: 16 },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  destination: { flex: 1, fontFamily: "Inter_700Bold", fontSize: 22 },
+  liveBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  liveText: { fontFamily: "Inter_500Medium", fontSize: 13 },
+  playback: { gap: 12 },
+  playbackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  playbackCount: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  playbackTime: { fontFamily: "Inter_400Regular", fontSize: 13 },
+  track: { height: 6, borderRadius: 3, overflow: "hidden" },
+  trackFill: { height: 6, borderRadius: 3 },
+  warning: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  warningText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
+  metaCard: { gap: 14 },
+  metaGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
+  metaItem: { width: "50%", gap: 3 },
+  metaLabel: { fontFamily: "Inter_400Regular", fontSize: 12 },
+  metaValue: { fontFamily: "Inter_500Medium", fontSize: 15 },
+  divider: { height: 1 },
+});
