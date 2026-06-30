@@ -27,18 +27,10 @@ logger = get_logger("app.auth")
 
 # --- Admin ---
 def signup_admin(db: Session, email: str, full_name: str, password: str) -> Admin:
-    # Bootstrap-only: public signup is permitted solely to create the first
-    # administrator. Once any admin exists this endpoint is closed, so it can
-    # never be used for unauthenticated privilege escalation. Additional admins
-    # must be provisioned by an authenticated admin (see users module).
-    if db.scalar(select(Admin).limit(1)) is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Admin self-signup is disabled. Contact an existing "
-                "administrator to provision your account."
-            ),
-        )
+    # Public self-signup is open: anyone may create an admin account from the
+    # signup page and then sign in with the same credentials. Duplicate emails
+    # are rejected below. (Authenticated admins can also provision additional
+    # admins via create_admin / POST /auth/admins.)
     email = email.lower().strip()
     existing = db.scalar(select(Admin).where(Admin.email == email))
     if existing is not None:

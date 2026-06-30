@@ -9,10 +9,10 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Map, ShieldAlert } from "lucide-react";
 
-// Admin signup is bootstrap-only on the backend: it creates the first admin
-// account and then returns 403 ("self-signup disabled") once one exists. The
-// form below performs a real signup (and applies the session) when permitted,
-// and surfaces a clear, recoverable message when signup is disabled.
+// Public admin signup is open: it creates an admin account and applies the
+// session on success, so the user can immediately sign in with the same
+// credentials. A 403 banner path is kept defensively in case the backend
+// disables self-signup in a given environment.
 export default function Signup() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -71,7 +71,7 @@ export default function Signup() {
             <Map className="w-6 h-6" />
           </div>
           <CardTitle className="text-2xl font-bold">Create an account</CardTitle>
-          <CardDescription>Bootstrap the first admin account.</CardDescription>
+          <CardDescription>Create a new admin account.</CardDescription>
         </CardHeader>
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4">
