@@ -1,0 +1,178 @@
+import { useState } from "react";
+import { Link } from "wouter";
+import { useEmployees, useBranches, useCreateEmployee } from "@/hooks/queries";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Label } from "@/components/ui/label";
+import { Plus, Search } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+export default function Employees() {
+  const { data: employees, isLoading } = useEmployees();
+  const { data: branches } = useBranches();
+  const createEmployee = useCreateEmployee();
+  const { toast } = useToast();
+
+  const [search, setSearch] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [formData, setFormData] = useState({ name: "", phone_number: "", branch_id: "" });
+
+  const filteredEmployees = employees?.filter(emp => 
+    emp.name.toLowerCase().includes(search.toLowerCase()) || 
+    emp.phone_number.includes(search)
+  ) ?? [];
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createEmployee.mutateAsync(formData);
+      setIsCreateOpen(false);
+      setFormData({ name: "", phone_number: "", branch_id: "" });
+      toast({ title: "Employee created successfully" });
+    } catch (error: any) {
+      toast({ 
+        title: "Failed to create employee", 
+        description: error.message,
+        variant: "destructive" 
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="flex justify-between items-center">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Employees</h2>
+          <p className="text-muted-foreground">Manage field agents and dispatchers.</p>
+        </div>
+        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+          <DialogTrigger asChild>
+            <Button data-testid="button-create-employee">
+              <Plus className="w-4 h-4 mr-2" /> Add Employee
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Add New Employee</DialogTitle>
+              <DialogDescription>
+                Create a new field agent profile. They will receive an SMS invite.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="name">Full Name</Label>
+                <Input 
+                  id="name" 
+                  value={formData.name} 
+                  onChange={e => setFormData({ ...formData, name: e.target.value })} 
+                  required 
+                  data-testid="input-name"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="phone">Phone Number</Label>
+                <Input 
+                  id="phone" 
+                  value={formData.phone_number} 
+                  onChange={e => setFormData({ ...formData, phone_number: e.target.value })} 
+                  placeholder="+1..." 
+                  required 
+                  data-testid="input-phone"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="branch">Branch</Label>
+                <Select 
+                  value={formData.branch_id} 
+                  onValueChange={v => setFormData({ ...formData, branch_id: v })}
+                >
+                  <SelectTrigger data-testid="select-branch">
+                    <SelectValue placeholder="Select a branch" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches?.map(b => (
+                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <DialogFooter>
+                <Button type="submit" disabled={createEmployee.isPending} data-testid="button-submit-employee">
+                  {createEmployee.isPending ? "Creating..." : "Create Employee"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="flex items-center space-x-2 bg-card p-2 rounded-lg border">
+        <Search className="w-4 h-4 text-muted-foreground ml-2" />
+        <Input 
+          className="border-0 shadow-none focus-visible:ring-0" 
+          placeholder="Search by name or phone..." 
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+        />
+      </div>
+
+      <div className="rounded-md border bg-card overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Name</TableHead>
+              <TableHead>Phone</TableHead>
+              <TableHead>Branch</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading ? (
+              Array.from({ length: 5 }).map((_, i) => (
+                <TableRow key={i}>
+                  <TableCell><Skeleton className="h-5 w-32" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-24" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-24" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-16" /></TableCell>
+                  <TableCell></TableCell>
+                </TableRow>
+              ))
+            ) : filteredEmployees.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
+                  No employees found.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredEmployees.map(emp => (
+                <TableRow key={emp.id} className="group cursor-pointer hover:bg-muted/50 transition-colors">
+                  <TableCell className="font-medium">{emp.name}</TableCell>
+                  <TableCell>{emp.phone_number}</TableCell>
+                  <TableCell>{emp.branch?.name || "Unassigned"}</TableCell>
+                  <TableCell>
+                    {emp.is_active ? (
+                      <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20">Active</Badge>
+                    ) : (
+                      <Badge variant="outline" className="bg-muted text-muted-foreground">Inactive</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href={`/employees/${emp.id}`}>View Details</Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}

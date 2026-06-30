@@ -1,0 +1,13 @@
+{
+  "name": "@workspace/web-admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Host shim for the webapp/ project (Web Admin). Real code lives in webapp/.",
+  "scripts": {
+    "dev": "pnpm --filter @workspace/webapp run dev",
+    "build": "pnpm --filter @workspace/webapp run build",
+    "serve": "pnpm --filter @workspace/webapp run serve",
+    "typecheck": "pnpm --filter @workspace/webapp run typecheck"
+  }
+}

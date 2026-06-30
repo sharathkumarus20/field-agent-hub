@@ -1,1 +1,1 @@
-- [Artifact workflow gotchas](artifact-workflow-gotchas.md) — workflows run from artifact dir; restart by full name `artifacts/<dir>: <name>`; replacing artifact.toml needs a restart to swap the process.
+- [wouter routing blank screen](wouter-routing.md) — a single `:param*` wildcard catch-all silently renders nothing for multi-segment deep links; use a no-path default `<Route>`.

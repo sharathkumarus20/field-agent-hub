@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.tsbuildinfo
+**/*.tsbuildinfo
+**/*.log
+**/.env.local
+**/.env.*.local
+.git
+.local
+**/.DS_Store
+**/.vscode
