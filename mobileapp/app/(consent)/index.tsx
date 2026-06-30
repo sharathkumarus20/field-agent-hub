@@ -76,7 +76,7 @@ export default function ConsentScreen() {
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <ConsentRow
             title="Location & SIM tracking"
-            description="Allow my location to be tracked during active trips, including network/SIM-based location as a fallback when GPS is unavailable."
+            description="Allow my location to be tracked during active trips — including in the background and while my screen is locked, and via network/SIM-based location as a fallback when GPS is unavailable."
             value={sim}
             onValueChange={setSim}
             variant="switch"
@@ -84,8 +84,10 @@ export default function ConsentScreen() {
         </Card>
 
         <Text style={[styles.note, { color: colors.mutedForeground }]}>
-          Location is only tracked while a trip is active and the app is open.
-          You can review your trips at any time.
+          Location is only tracked while a trip is active. Tracking continues in
+          the background and while your screen is locked, shown by a persistent
+          notification, and stops as soon as the trip ends. You can review your
+          trips at any time.
         </Text>
 
         <View style={styles.actions}>

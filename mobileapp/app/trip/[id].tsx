@@ -83,7 +83,7 @@ export default function TripDetailScreen() {
 
   const tracking = useTripTracking({
     tripId,
-    active: isActive,
+    status: trip.data?.status,
     onError: useCallback((message: string) => {
       Alert.alert("Tracking", message);
     }, []),
@@ -214,7 +214,7 @@ export default function TripDetailScreen() {
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
             <Text style={[styles.liveText, { color: colors.accentForeground }]}>
               {tracking.tracking
-                ? `Tracking live · ${tracking.pingCount} points sent`
+                ? `Tracking live · ${routeData?.point_count ?? 0} points · keeps running in the background`
                 : "Starting location tracking…"}
             </Text>
           </View>

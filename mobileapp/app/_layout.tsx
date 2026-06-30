@@ -15,6 +15,9 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+// Registers the background location TaskManager task at app boot so the OS can
+// route headless (app-killed) location invocations to it.
+import "@/src/lib/background-location";
 import { ErrorScreen } from "@/src/components/ui/ErrorScreen";
 import { LoadingScreen } from "@/src/components/ui/LoadingScreen";
 import { AuthProvider, useAuth } from "@/src/store/auth-context";

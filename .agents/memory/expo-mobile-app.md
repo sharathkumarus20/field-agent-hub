@@ -21,6 +21,17 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
 - `GET /api/trips/{id}/route` segment `type` is lowercase `"tracked"`/`"untracked"`.
   Detect untracked via `/untrack|gap/i`. `segments.length === points.length - 1`.
 
+## Background location task runs in its own JS context
+- Trip tracking uses an Android foreground-service location task
+  (`Location.startLocationUpdatesAsync` + `TaskManager.defineTask`). When the app
+  is killed the task fires in a fresh headless JS context, so it CANNOT rely on
+  any in-memory React/store state: persist the active trip id (AsyncStorage) and
+  rehydrate the auth token from secure storage (`loadToken`) inside the task
+  before POSTing pings. Define the task at module load and import that module in
+  `app/_layout.tsx` so headless invocations can resolve it.
+- `defineTask` and `startLocationUpdatesAsync` are guarded by `Platform.OS !==
+  "web"` — web preview can't run them; the trip screen shows "not available".
+
 ## Consent gating must be fail-closed
 - The root navigator only enters `(tabs)` after a **successful** consent-status
   fetch confirms `required === false`. On a pending/errored status fetch, do NOT
