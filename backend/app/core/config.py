@@ -1,0 +1,105 @@
+"""Application configuration loaded from environment variables.
+
+All configuration is environment-driven. Nothing sensitive is hardcoded:
+secrets and connection strings are read from the process environment (or an
+optional local .env file for development). See `.env.example` for the full list.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", ".env.development"),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # --- Application ---
+    app_name: str = "Customer Service Field Agent API"
+    environment: str = "development"
+    api_prefix: str = "/api"
+    debug: bool = True
+
+    # --- Server ---
+    host: str = "0.0.0.0"
+    port: int = 8080
+
+    # --- Database (required) ---
+    database_url: str
+
+    # --- Auth / JWT ---
+    # JWT_SECRET is preferred; falls back to SESSION_SECRET if not provided.
+    jwt_secret: str | None = None
+    session_secret: str | None = None
+    jwt_algorithm: str = "HS256"
+    admin_token_expire_minutes: int = 60 * 24
+    employee_token_expire_minutes: int = 60 * 24 * 7
+
+    # --- OTP (dev/mock; no real SMS) ---
+    otp_length: int = 6
+    otp_expire_minutes: int = 5
+    # When true, the generated OTP is returned in the API response and logged
+    # so it can be used without a real SMS provider. Safe-by-default: if left
+    # unset it is enabled only outside production (resolved in the validator).
+    otp_dev_mode: bool | None = None
+
+    # --- Consent ---
+    default_consent_interval_days: int = 30
+
+    # --- Tracking / untracked-segment detection ---
+    untracked_gap_seconds: int = 120
+    untracked_gap_meters: float = 300.0
+
+    # --- Telenity SIM fallback (stub; disabled until credentials provided) ---
+    telenity_enabled: bool = False
+    telenity_base_url: str = ""
+    telenity_api_key: str | None = None
+
+    # --- CORS ---
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_cors(cls, v: object) -> object:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if not stripped:
+                return ["*"]
+            return [o.strip() for o in stripped.split(",") if o.strip()]
+        return v
+
+    @model_validator(mode="after")
+    def _resolve_secret(self) -> "Settings":
+        if not self.jwt_secret:
+            self.jwt_secret = self.session_secret
+        if not self.jwt_secret:
+            raise RuntimeError(
+                "A signing secret is required: set JWT_SECRET (or SESSION_SECRET)."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _resolve_otp_dev_mode(self) -> "Settings":
+        # Safe-by-default: when not explicitly configured, only echo/log OTPs
+        # outside production so codes are never exposed in a live environment.
+        if self.otp_dev_mode is None:
+            self.otp_dev_mode = self.environment.strip().lower() != "production"
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
+
+
+settings = get_settings()

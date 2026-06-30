@@ -6,7 +6,7 @@ _A platform with an Android mobile app and a web app for customer service field 
 
 _Three independent projects, each with its own tooling and env config. Populate exact run commands as each project is implemented._
 
-- `backend/` — FastAPI + Postgres (Python). Run/test commands and Alembic migrations live here.
+- `backend/` — FastAPI + Postgres (Python). Runs as the `api-server` artifact (uvicorn) under the shared proxy at `/api`. Locally: `cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}`. Migrations: `cd backend && alembic upgrade head` (generate: `alembic revision --autogenerate -m "msg"`). Requires `DATABASE_URL`; JWT signing reads `JWT_SECRET` (falls back to `SESSION_SECRET`). API docs at `/api/docs`, health at `/api/healthz`.
 - `webapp/` — React/Vite web frontend. Build/dev commands live here.
 - `mobileapp/` — Expo React Native app. Expo/EAS commands live here.
 - `deploy/` — docker-compose + nginx orchestration, used only at deployment.

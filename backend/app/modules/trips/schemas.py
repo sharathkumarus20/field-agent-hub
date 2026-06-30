@@ -1,0 +1,84 @@
+"""Schemas for trips, tracking pings, and route playback."""
+from __future__ import annotations
+
+import datetime as dt
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.trips.models import PingSource, TripStatus
+from app.modules.users.schemas import EmployeeRead
+
+
+class TripCreate(BaseModel):
+    mode_of_transport: str = Field(min_length=1, max_length=50)
+    destination_text: str = Field(min_length=1, max_length=500)
+    destination_lat: float | None = Field(default=None, ge=-90, le=90)
+    destination_lng: float | None = Field(default=None, ge=-180, le=180)
+
+
+class TripLocation(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class PingCreate(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy: float | None = None
+    source: PingSource = PingSource.DEVICE
+    recorded_at: dt.datetime | None = None
+
+
+class PingBatchCreate(BaseModel):
+    pings: list[PingCreate] = Field(min_length=1)
+
+
+class PingAccepted(BaseModel):
+    accepted: int
+
+
+class TripRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    employee_id: str
+    mode_of_transport: str
+    destination_text: str
+    destination_lat: float | None = None
+    destination_lng: float | None = None
+    start_lat: float | None = None
+    start_lng: float | None = None
+    end_lat: float | None = None
+    end_lng: float | None = None
+    status: TripStatus
+    started_at: dt.datetime | None = None
+    ended_at: dt.datetime | None = None
+    created_at: dt.datetime
+    employee: EmployeeRead | None = None
+
+
+class RoutePoint(BaseModel):
+    lat: float
+    lng: float
+    recorded_at: dt.datetime
+    source: str
+    accuracy: float | None = None
+
+
+class RouteSegment(BaseModel):
+    type: str
+    start: RoutePoint
+    end: RoutePoint
+    distance_km: float
+    duration_seconds: float
+
+
+class RouteResponse(BaseModel):
+    trip_id: str
+    points: list[RoutePoint]
+    segments: list[RouteSegment]
+    point_count: int
+    untracked_segment_count: int
+    total_distance_km: float
+    tracked_distance_km: float
+    untracked_distance_km: float

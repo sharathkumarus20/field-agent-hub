@@ -1,0 +1,1 @@
+- [Artifact workflow gotchas](artifact-workflow-gotchas.md) — workflows run from artifact dir; restart by full name `artifacts/<dir>: <name>`; replacing artifact.toml needs a restart to swap the process.
