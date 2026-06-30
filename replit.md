@@ -4,29 +4,34 @@ _A platform with an Android mobile app and a web app for customer service field 
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+_Three independent projects, each with its own tooling and env config. Populate exact run commands as each project is implemented._
+
+- `backend/` — FastAPI + Postgres (Python). Run/test commands and Alembic migrations live here.
+- `webapp/` — React/Vite web frontend. Build/dev commands live here.
+- `mobileapp/` — Expo React Native app. Expo/EAS commands live here.
+- `deploy/` — docker-compose + nginx orchestration, used only at deployment.
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- Backend: FastAPI + PostgreSQL, Alembic migrations, Docker
+- Web: React + Vite, served via nginx in production (Docker)
+- Mobile: Expo React Native (EAS build)
+- Deploy: Docker Compose + nginx reverse proxy
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+Three completely isolated, independent projects plus a deploy folder:
+
+- `backend/` — FastAPI + Postgres. ALL backend code lives here (APIs, business logic, DB, auth, services, models, migrations, utilities).
+- `webapp/` — React/Vite web frontend. ALL web frontend code lives here.
+- `mobileapp/` — Expo React Native mobile app. ALL mobile code lives here.
+- `deploy/` — server-side orchestration (docker-compose, nginx reverse proxy, deploy scripts), used only at deployment time.
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- Strict project isolation: never place backend files in `webapp/`/`mobileapp/`, and never place frontend/mobile files in `backend/`. Keep imports, dependencies, and configs within each project.
+- Clean, scalable, production-ready architecture with clear separation of concerns. No shortcuts that mix backend, web, or mobile code.
+- API config is environment-driven: backend base URLs/endpoints are NEVER hardcoded in web or mobile. Each app reads them from its own env config, enabling Dev/Test/Staging/Prod switching without source changes.
 
 ## Product
 
@@ -34,7 +39,11 @@ _Describe the high-level user-facing capabilities of this app once they exist._
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Keep the three projects (`backend/`, `webapp/`, `mobileapp/`) completely isolated and organized — no mixing of code, imports, dependencies, or configs across them.
+- Never hardcode backend API URLs, base URLs, or endpoints in the web or mobile apps — read them from each app's own environment config.
+- Never hardcode secrets, API keys, tokens, or DB credentials anywhere — use environment variables.
+- Each project should have its own env configuration (e.g. `.env.development`, `.env.staging`, `.env.production`) to switch between Dev/Test/Staging/Prod without code changes.
+- Favor clean, scalable, production-ready architecture with clear separation of concerns over shortcuts.
 
 ## Gotchas
 

@@ -1,0 +1,36 @@
+Please follow these project structure and development rules throughout the project:
+
+### Project Structure
+
+* **Backend:** All backend-related code (APIs, business logic, database, authentication, services, models, migrations, utilities, etc.) must exist **only** inside the `backend/` folder.
+* **Web Frontend:** All web frontend code must exist **only** inside the `webapp/` folder.
+* **Mobile App:** All mobile application code must exist **only** inside the `mobileapp/` folder.
+
+Do not place backend files inside the frontend or mobile folders, and do not place frontend or mobile files inside the backend folder. Keep each project completely isolated and organized.
+
+### API Configuration
+
+* Never hardcode backend API URLs in the web or mobile applications.
+* Store all backend API endpoints, base URLs, and configuration values in environment variables.
+* The web application must read these values from its own environment configuration.
+* The mobile application must also read these values from its own environment configuration.
+* This should allow easy switching between Development, Testing, Staging, and Production environments without modifying the source code.
+
+### Secrets and Configuration
+
+* Never hardcode secrets, API keys, tokens, database credentials, or any sensitive configuration anywhere in the codebase.
+* Use environment variables for all sensitive values.
+* Each project (`backend`, `webapp`, and `mobileapp`) should have its own environment configuration (for example, `.env.development`, `.env.staging`, and `.env.production` if needed).
+
+### Deployment
+
+* The `backend`, `webapp`, and `mobileapp` should be independently buildable and deployable.
+* Changes in one project should not require changes in the others unless the API contract changes.
+* The architecture should support deploying the backend and frontend separately on our own servers.
+
+### Development Rules
+
+* Follow a clean, scalable, and production-ready architecture.
+* Keep all imports, dependencies, and configurations within their respective projects.
+* Do not introduce shortcuts that mix backend, web, or mobile code.
+* Always maintain a clear separation of concerns so the project remains easy to develop, test, maintain, and deploy.
