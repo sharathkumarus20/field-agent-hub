@@ -65,10 +65,10 @@ export default function TripDetail() {
   }));
 
   const markers: MapMarker[] = [];
-  if (trip.start_lat && trip.start_lng) {
+  if (trip.start_lat != null && trip.start_lng != null) {
     markers.push({ position: { lat: trip.start_lat, lng: trip.start_lng }, kind: "start", label: "Start" });
   }
-  if (trip.destination_lat && trip.destination_lng) {
+  if (trip.destination_lat != null && trip.destination_lng != null) {
     markers.push({ position: { lat: trip.destination_lat, lng: trip.destination_lng }, kind: "destination", label: "Destination" });
   }
   if (isTripActive && points.length > 0 && !isPlaying) {
