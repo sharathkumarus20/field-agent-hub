@@ -1,6 +1,6 @@
-# [Project name]
+# Customer Service Field Agent App
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+_A platform with an Android mobile app and a web app for customer service field agents. Detailed flow, folder, and file structure to be provided._
 
 ## Run & Operate
 
