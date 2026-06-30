@@ -131,6 +131,12 @@ export interface AdminLoginInput {
   password: string;
 }
 
+export interface AdminCreateInput {
+  email: string;
+  full_name: string;
+  password: string;
+}
+
 export interface BranchInput {
   name: string;
 }

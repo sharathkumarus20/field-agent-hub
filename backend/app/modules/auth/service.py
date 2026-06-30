@@ -55,6 +55,27 @@ def signup_admin(db: Session, email: str, full_name: str, password: str) -> Admi
     return admin
 
 
+def create_admin(db: Session, email: str, full_name: str, password: str) -> Admin:
+    # Provision an additional administrator. Unlike signup_admin this has no
+    # bootstrap restriction: it is reachable only by an already-authenticated
+    # admin (enforced at the route layer), so it is the supported way to add
+    # more admins once the first one exists.
+    email = email.lower().strip()
+    existing = db.scalar(select(Admin).where(Admin.email == email))
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An admin with this email already exists",
+        )
+    admin = Admin(
+        email=email, full_name=full_name.strip(), hashed_password=hash_password(password)
+    )
+    db.add(admin)
+    db.commit()
+    db.refresh(admin)
+    return admin
+
+
 def authenticate_admin(db: Session, email: str, password: str) -> Admin:
     admin = db.scalar(select(Admin).where(Admin.email == email.lower().strip()))
     if admin is None or not verify_password(password, admin.hashed_password):

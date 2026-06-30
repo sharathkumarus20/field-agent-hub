@@ -6,9 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.deps import get_current_admin
 from app.modules.auth import service
+from app.modules.auth.models import Admin
 from app.modules.auth.schemas import (
+    AdminCreateRequest,
     AdminLoginRequest,
+    AdminRead,
     AdminSignupRequest,
     EmployeeAuthResponse,
     OtpRequestRequest,
@@ -32,6 +36,19 @@ def admin_signup(payload: AdminSignupRequest, db: Session = Depends(get_db)):
         access_token=token,
         expires_in_minutes=settings.admin_token_expire_minutes,
         admin=admin,
+    )
+
+
+@router.post(
+    "/admins", response_model=AdminRead, status_code=status.HTTP_201_CREATED
+)
+def create_admin(
+    payload: AdminCreateRequest,
+    _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    return service.create_admin(
+        db, payload.email, payload.full_name, payload.password
     )
 
 

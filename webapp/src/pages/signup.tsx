@@ -17,6 +17,8 @@ export default function Signup() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [disabledMessage, setDisabledMessage] = useState<string | null>(null);
   const { signup } = useAuth();
@@ -25,8 +27,19 @@ export default function Signup() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    setValidationError(null);
     setDisabledMessage(null);
+
+    if (password.length < 8) {
+      setValidationError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setValidationError("Passwords do not match.");
+      return;
+    }
+
+    setIsLoading(true);
     try {
       await signup({ full_name: fullName, email, password });
       setLocation("/dashboard");
@@ -103,9 +116,27 @@ export default function Signup() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
+                minLength={8}
                 data-testid="input-password"
               />
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="confirmPassword">Confirm Password</Label>
+              <Input
+                id="confirmPassword"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={8}
+                data-testid="input-confirm-password"
+              />
+            </div>
+            {validationError && (
+              <p className="text-sm text-destructive" data-testid="error-validation">
+                {validationError}
+              </p>
+            )}
           </CardContent>
           <CardFooter className="flex flex-col space-y-4 pt-4">
             <Button type="submit" className="w-full" disabled={isLoading} data-testid="button-submit">

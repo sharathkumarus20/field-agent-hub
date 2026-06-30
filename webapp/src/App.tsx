@@ -16,6 +16,7 @@ import EmployeeDetail from "@/pages/employee-detail";
 import Branches from "@/pages/branches";
 import TripDetail from "@/pages/trip-detail";
 import Config from "@/pages/config";
+import CreateAdmin from "@/pages/create-admin";
 import AppShell from "@/components/layout/AppShell";
 
 const queryClient = new QueryClient({
@@ -49,6 +50,7 @@ function Router() {
               <Route path="/branches" component={Branches} />
               <Route path="/trips/:id" component={TripDetail} />
               <Route path="/config" component={Config} />
+              <Route path="/admins/new" component={CreateAdmin} />
               <Route component={NotFound} />
             </Switch>
           </AppShell>
