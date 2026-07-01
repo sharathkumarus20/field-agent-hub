@@ -79,6 +79,27 @@ export interface TripLocation {
   lng: number;
 }
 
+export interface PlaceSuggestion {
+  place_id: string;
+  description: string;
+  main_text: string;
+  secondary_text: string;
+}
+
+export interface PlaceDetails {
+  place_id: string;
+  formatted_address: string;
+  lat: number;
+  lng: number;
+}
+
+export interface DistanceResult {
+  distance_text: string;
+  distance_meters: number;
+  duration_text: string;
+  duration_seconds: number;
+}
+
 export interface PingInput {
   lat: number;
   lng: number;

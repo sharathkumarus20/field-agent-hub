@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { autocompletePlaces } from "@/src/api/places.api";
 import {
   createTrip,
   endTrip,
@@ -42,6 +43,21 @@ export function useTripRoute(id: string, options?: { refetchInterval?: number })
     queryFn: () => getTripRoute(id),
     enabled: !!id,
     refetchInterval: options?.refetchInterval,
+  });
+}
+
+// Destination autocomplete. Only fires once the query is meaningful (>= 3
+// chars); React Query cancels superseded requests via the passed AbortSignal.
+export function usePlaceAutocomplete(query: string, sessionToken: string) {
+  const trimmed = query.trim();
+  return useQuery({
+    // sessionToken is part of the request identity (Places billing), so it
+    // belongs in the cache key too — otherwise a rotated session could reuse a
+    // prior session's cached predictions for the same input.
+    queryKey: ["places", "autocomplete", sessionToken, trimmed],
+    queryFn: ({ signal }) => autocompletePlaces(trimmed, sessionToken, signal),
+    enabled: trimmed.length >= 3,
+    staleTime: 60_000,
   });
 }
 

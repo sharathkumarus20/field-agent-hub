@@ -1,7 +1,9 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as Location from "expo-location";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -15,10 +17,30 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
 import { ApiError } from "@/src/api/client";
+import { getDistance, getPlaceDetails } from "@/src/api/places.api";
 import { Button } from "@/src/components/ui/Button";
 import { TextField } from "@/src/components/ui/TextField";
-import { useCreateTrip } from "@/src/hooks/queries";
+import { useCreateTrip, usePlaceAutocomplete } from "@/src/hooks/queries";
 import { TRANSPORT_OPTIONS } from "@/src/lib/format";
+import type { DistanceResult, PlaceDetails, PlaceSuggestion } from "@/src/types";
+
+function newSessionToken(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
+  if (Platform.OS === "web") {
+    throw new Error("Location isn't available in the web preview.");
+  }
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== "granted") {
+    throw new Error("Location permission is needed to measure distance.");
+  }
+  const pos = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+  });
+  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+}
 
 export default function NewTripScreen() {
   const colors = useColors();
@@ -29,7 +51,97 @@ export default function NewTripScreen() {
   const [destination, setDestination] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  // Destination search state.
+  const [sessionToken, setSessionToken] = useState(newSessionToken);
+  const [debounced, setDebounced] = useState("");
+  const [searchEnabled, setSearchEnabled] = useState(true);
+  const [selected, setSelected] = useState<PlaceDetails | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [distance, setDistance] = useState<DistanceResult | null>(null);
+  const [distanceLoading, setDistanceLoading] = useState(false);
+  const [distanceNote, setDistanceNote] = useState<string | null>(null);
+  // Monotonic id so a slow details/distance response from an earlier selection
+  // (or one abandoned by further typing) can't clobber the current one.
+  const selectionRef = useRef(0);
+
+  // Debounce the typed text before hitting the autocomplete endpoint.
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(destination), 300);
+    return () => clearTimeout(t);
+  }, [destination]);
+
+  const suggestionsQuery = usePlaceAutocomplete(
+    searchEnabled ? debounced : "",
+    sessionToken,
+  );
+  const suggestions = suggestionsQuery.data ?? [];
+  const showSuggestions =
+    searchEnabled && destination.trim().length >= 3 && suggestions.length > 0;
+
   const canSubmit = destination.trim().length > 0 && !createTrip.isPending;
+
+  function handleChangeDestination(text: string) {
+    setDestination(text);
+    if (error) setError(null);
+    setSearchEnabled(true);
+    // Any manual edit abandons a previously pinned place and any in-flight
+    // details/distance work started for it.
+    selectionRef.current += 1;
+    if (selected) {
+      setSelected(null);
+      setDistance(null);
+      setDistanceNote(null);
+    }
+  }
+
+  async function loadDistance(details: PlaceDetails, requestId: number) {
+    setDistanceLoading(true);
+    setDistance(null);
+    setDistanceNote(null);
+    try {
+      const origin = await getCurrentLocation();
+      const result = await getDistance(origin, {
+        lat: details.lat,
+        lng: details.lng,
+      });
+      if (selectionRef.current !== requestId) return;
+      setDistance(result);
+    } catch (err) {
+      if (selectionRef.current !== requestId) return;
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Distance from your location isn't available right now.";
+      setDistanceNote(message);
+    } finally {
+      if (selectionRef.current === requestId) setDistanceLoading(false);
+    }
+  }
+
+  async function handleSelectSuggestion(suggestion: PlaceSuggestion) {
+    const requestId = (selectionRef.current += 1);
+    setSearchEnabled(false);
+    setDestination(suggestion.description);
+    setDistance(null);
+    setDistanceNote(null);
+    setResolving(true);
+    try {
+      const details = await getPlaceDetails(suggestion.place_id, sessionToken);
+      if (selectionRef.current !== requestId) return;
+      setSelected(details);
+      // Places billing: a session ends once details are fetched.
+      setSessionToken(newSessionToken());
+      void loadDistance(details, requestId);
+    } catch {
+      // Non-fatal: keep the typed text; the backend will geocode on create.
+      if (selectionRef.current !== requestId) return;
+      setSelected(null);
+    } finally {
+      if (selectionRef.current === requestId) setResolving(false);
+    }
+  }
 
   async function handleCreate() {
     if (!canSubmit) return;
@@ -37,7 +149,9 @@ export default function NewTripScreen() {
     try {
       const trip = await createTrip.mutateAsync({
         mode_of_transport: transport,
-        destination_text: destination.trim(),
+        destination_text: selected?.formatted_address ?? destination.trim(),
+        destination_lat: selected?.lat,
+        destination_lng: selected?.lng,
       });
       router.replace(`/trip/${trip.id}`);
     } catch (err) {
@@ -76,7 +190,7 @@ export default function NewTripScreen() {
             </Text>
             <View style={styles.transportGrid}>
               {TRANSPORT_OPTIONS.map((option) => {
-                const selected = option.value === transport;
+                const selectedTransport = option.value === transport;
                 return (
                   <Pressable
                     key={option.value}
@@ -84,22 +198,32 @@ export default function NewTripScreen() {
                     style={[
                       styles.transportCard,
                       {
-                        backgroundColor: selected ? colors.accent : colors.card,
-                        borderColor: selected ? colors.primary : colors.border,
+                        backgroundColor: selectedTransport
+                          ? colors.accent
+                          : colors.card,
+                        borderColor: selectedTransport
+                          ? colors.primary
+                          : colors.border,
                         borderRadius: colors.radius + 2,
                       },
                     ]}
                   >
                     <MaterialCommunityIcons
-                      name={option.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+                      name={
+                        option.icon as keyof typeof MaterialCommunityIcons.glyphMap
+                      }
                       size={22}
-                      color={selected ? colors.primary : colors.mutedForeground}
+                      color={
+                        selectedTransport ? colors.primary : colors.mutedForeground
+                      }
                     />
                     <Text
                       style={[
                         styles.transportLabel,
                         {
-                          color: selected ? colors.foreground : colors.mutedForeground,
+                          color: selectedTransport
+                            ? colors.foreground
+                            : colors.mutedForeground,
                         },
                       ]}
                     >
@@ -111,18 +235,150 @@ export default function NewTripScreen() {
             </View>
           </View>
 
-          <TextField
-            label="Destination"
-            placeholder="e.g. 12 MG Road, customer site"
-            value={destination}
-            onChangeText={(t) => {
-              setDestination(t);
-              if (error) setError(null);
-            }}
-            error={error}
-            multiline
-            style={styles.destinationInput}
-          />
+          <View style={styles.section}>
+            <TextField
+              label="Destination"
+              placeholder="Search an address or place"
+              value={destination}
+              onChangeText={handleChangeDestination}
+              error={error}
+              autoCorrect={false}
+            />
+
+            {suggestionsQuery.isFetching && showSuggestions === false &&
+            searchEnabled &&
+            destination.trim().length >= 3 ? (
+              <View style={styles.searchingRow}>
+                <ActivityIndicator size="small" color={colors.mutedForeground} />
+                <Text
+                  style={[styles.searchingText, { color: colors.mutedForeground }]}
+                >
+                  Searching…
+                </Text>
+              </View>
+            ) : null}
+
+            {showSuggestions ? (
+              <View
+                style={[
+                  styles.suggestions,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderRadius: colors.radius,
+                  },
+                ]}
+              >
+                {suggestions.map((item, index) => (
+                  <Pressable
+                    key={item.place_id}
+                    onPress={() => handleSelectSuggestion(item)}
+                    style={[
+                      styles.suggestionRow,
+                      index > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Feather
+                      name="map-pin"
+                      size={16}
+                      color={colors.mutedForeground}
+                      style={styles.suggestionIcon}
+                    />
+                    <View style={styles.flex}>
+                      <Text
+                        style={[
+                          styles.suggestionMain,
+                          { color: colors.foreground },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.main_text}
+                      </Text>
+                      {item.secondary_text ? (
+                        <Text
+                          style={[
+                            styles.suggestionSecondary,
+                            { color: colors.mutedForeground },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.secondary_text}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {resolving ? (
+              <View style={styles.searchingRow}>
+                <ActivityIndicator size="small" color={colors.mutedForeground} />
+                <Text
+                  style={[styles.searchingText, { color: colors.mutedForeground }]}
+                >
+                  Pinning location…
+                </Text>
+              </View>
+            ) : null}
+
+            {selected ? (
+              <View
+                style={[
+                  styles.pinCard,
+                  {
+                    backgroundColor: colors.accent,
+                    borderColor: colors.primary,
+                    borderRadius: colors.radius + 2,
+                  },
+                ]}
+              >
+                <View style={styles.pinRow}>
+                  <MaterialCommunityIcons
+                    name="map-marker-check"
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <Text
+                    style={[styles.pinAddress, { color: colors.foreground }]}
+                  >
+                    {selected.formatted_address}
+                  </Text>
+                </View>
+
+                {distanceLoading ? (
+                  <View style={styles.searchingRow}>
+                    <ActivityIndicator size="small" color={colors.primary} />
+                    <Text
+                      style={[
+                        styles.searchingText,
+                        { color: colors.mutedForeground },
+                      ]}
+                    >
+                      Measuring distance…
+                    </Text>
+                  </View>
+                ) : distance ? (
+                  <View style={styles.distanceRow}>
+                    <Feather name="navigation" size={14} color={colors.primary} />
+                    <Text style={[styles.distanceText, { color: colors.primary }]}>
+                      {distance.distance_text} · {distance.duration_text} from your
+                      location
+                    </Text>
+                  </View>
+                ) : distanceNote ? (
+                  <Text
+                    style={[styles.pinNote, { color: colors.mutedForeground }]}
+                  >
+                    {distanceNote}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
 
           <Button
             label="Create trip"
@@ -161,6 +417,24 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   transportLabel: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
-  destinationInput: { minHeight: 80, paddingTop: 14, textAlignVertical: "top" },
+  searchingRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  searchingText: { fontFamily: "Inter_400Regular", fontSize: 13 },
+  suggestions: { borderWidth: 1, overflow: "hidden" },
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  suggestionIcon: { marginTop: 1 },
+  suggestionMain: { fontFamily: "Inter_500Medium", fontSize: 15 },
+  suggestionSecondary: { fontFamily: "Inter_400Regular", fontSize: 13, marginTop: 2 },
+  pinCard: { padding: 14, borderWidth: 1.5, gap: 10 },
+  pinRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  pinAddress: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 14, lineHeight: 20 },
+  distanceRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  distanceText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
+  pinNote: { fontFamily: "Inter_400Regular", fontSize: 13 },
   hint: { fontFamily: "Inter_400Regular", fontSize: 13, textAlign: "center" },
 });

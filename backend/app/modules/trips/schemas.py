@@ -59,6 +59,27 @@ class TripRead(BaseModel):
     employee: EmployeeRead | None = None
 
 
+class PlaceSuggestion(BaseModel):
+    place_id: str
+    description: str
+    main_text: str
+    secondary_text: str = ""
+
+
+class PlaceDetails(BaseModel):
+    place_id: str
+    formatted_address: str
+    lat: float
+    lng: float
+
+
+class DistanceResult(BaseModel):
+    distance_text: str
+    distance_meters: int
+    duration_text: str
+    duration_seconds: int
+
+
 class RoutePoint(BaseModel):
     lat: float
     lng: float

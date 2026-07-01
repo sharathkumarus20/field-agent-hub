@@ -1,7 +1,7 @@
 """Routes for trip lifecycle, tracking pings, and route playback."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -14,9 +14,13 @@ from app.deps import (
 from app.modules.auth.models import Admin
 from app.modules.trips import service
 from app.modules.trips.models import Trip, TripStatus
+from app.modules.trips.places import places_client
 from app.modules.trips.schemas import (
+    DistanceResult,
     PingAccepted,
     PingBatchCreate,
+    PlaceDetails,
+    PlaceSuggestion,
     RouteResponse,
     TripCreate,
     TripLocation,
@@ -80,6 +84,48 @@ def add_pings(
     trip = service.get_owned_trip(db, trip_id, employee.id)
     accepted = service.add_pings(db, trip, payload.pings)
     return PingAccepted(accepted=accepted)
+
+
+# --- Destination search (Google Places + distance), for the trip create flow ---
+@router.get("/places/autocomplete", response_model=list[PlaceSuggestion])
+def places_autocomplete(
+    query: str = Query(min_length=1, max_length=200),
+    session_token: str | None = Query(default=None, max_length=64),
+    _: FieldEmployee = Depends(get_current_employee),
+):
+    return places_client.autocomplete(query, session_token)
+
+
+@router.get("/places/details", response_model=PlaceDetails)
+def place_details(
+    place_id: str = Query(min_length=1, max_length=512),
+    session_token: str | None = Query(default=None, max_length=64),
+    _: FieldEmployee = Depends(get_current_employee),
+):
+    details = places_client.place_details(place_id, session_token)
+    if details is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Could not resolve that place.",
+        )
+    return details
+
+
+@router.get("/places/distance", response_model=DistanceResult)
+def places_distance(
+    origin_lat: float = Query(ge=-90, le=90),
+    origin_lng: float = Query(ge=-180, le=180),
+    dest_lat: float = Query(ge=-90, le=90),
+    dest_lng: float = Query(ge=-180, le=180),
+    _: FieldEmployee = Depends(get_current_employee),
+):
+    result = places_client.distance(origin_lat, origin_lng, dest_lat, dest_lng)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Distance is unavailable right now.",
+        )
+    return result
 
 
 @router.get("/me/trips", response_model=list[TripRead])

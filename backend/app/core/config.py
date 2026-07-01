@@ -61,10 +61,12 @@ class Settings(BaseSettings):
     telenity_base_url: str = ""
     telenity_api_key: str | None = None
 
-    # --- Google Maps (server-side geocoding of trip destinations) ---
-    # Optional server-side key. When set, trip creation geocodes the
-    # destination address into coordinates. Best-effort: if unset or the
-    # request fails, coordinates stay null and the existing flow is unaffected.
+    # --- Google Maps (server-side, confidential) ---
+    # Optional server-side key powering: geocoding of trip destinations,
+    # destination autocomplete + place details, and distance/duration lookups.
+    # Best-effort everywhere: if unset or a request fails, features degrade
+    # gracefully (coordinates stay null, autocomplete returns no results) and
+    # the existing flow is unaffected. Never exposed to clients.
     google_maps_api_key: str | None = None
 
     # --- CORS ---
