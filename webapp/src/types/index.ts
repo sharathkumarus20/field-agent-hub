@@ -147,6 +147,12 @@ export interface EmployeeInput {
   branch_id: string;
 }
 
+export interface EmployeeUpdateInput {
+  name?: string;
+  phone_number?: string;
+  branch_id?: string;
+}
+
 export interface ConfigurationInput {
   consent_interval_days: number;
 }

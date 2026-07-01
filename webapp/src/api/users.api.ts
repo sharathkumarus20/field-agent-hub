@@ -1,5 +1,11 @@
 import { apiRequest } from "@/api/client";
-import type { Branch, BranchInput, Employee, EmployeeInput } from "@/types";
+import type {
+  Branch,
+  BranchInput,
+  Employee,
+  EmployeeInput,
+  EmployeeUpdateInput,
+} from "@/types";
 
 export function listBranches(): Promise<Branch[]> {
   return apiRequest<Branch[]>("/branches");
@@ -19,4 +25,14 @@ export function createEmployee(input: EmployeeInput): Promise<Employee> {
 
 export function getEmployee(employeeId: string): Promise<Employee> {
   return apiRequest<Employee>(`/employees/${employeeId}`);
+}
+
+export function updateEmployee(
+  employeeId: string,
+  input: EmployeeUpdateInput,
+): Promise<Employee> {
+  return apiRequest<Employee>(`/employees/${employeeId}`, {
+    method: "PATCH",
+    body: input,
+  });
 }

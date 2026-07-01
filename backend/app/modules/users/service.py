@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.users.models import Branch, FieldEmployee
-from app.modules.users.schemas import EmployeeCreate
+from app.modules.users.schemas import EmployeeCreate, EmployeeUpdate
 
 
 def normalize_phone(phone: str) -> str:
@@ -60,6 +60,39 @@ def create_employee(
         branch_id=data.branch_id,
         created_by=admin_id,
     )
+    db.add(employee)
+    db.commit()
+    db.refresh(employee)
+    return employee
+
+
+def update_employee(
+    db: Session, employee_id: str, data: EmployeeUpdate
+) -> FieldEmployee:
+    employee = get_employee(db, employee_id)
+
+    if data.branch_id is not None:
+        get_branch(db, data.branch_id)  # 404 if branch missing
+        employee.branch_id = data.branch_id
+
+    if data.phone_number is not None:
+        phone = normalize_phone(data.phone_number)
+        existing = db.scalar(
+            select(FieldEmployee).where(
+                FieldEmployee.phone_number == phone,
+                FieldEmployee.id != employee_id,
+            )
+        )
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An employee with this phone number already exists",
+            )
+        employee.phone_number = phone
+
+    if data.name is not None:
+        employee.name = data.name.strip()
+
     db.add(employee)
     db.commit()
     db.refresh(employee)

@@ -11,6 +11,7 @@ import {
   getEmployee,
   listBranches,
   listEmployees,
+  updateEmployee,
 } from "@/api/users.api";
 import {
   getTrip,
@@ -25,6 +26,7 @@ import type {
   Configuration,
   DashboardSummaryResponse,
   Employee,
+  EmployeeUpdateInput,
   MovementItem,
   RouteResponse,
   Trip,
@@ -82,6 +84,19 @@ export function useCreateEmployee() {
   return useMutation({
     mutationFn: createEmployee,
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.employees });
+      qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
+    },
+  });
+}
+
+export function useUpdateEmployee() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: EmployeeUpdateInput }) =>
+      updateEmployee(id, input),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.employee(data.id), data);
       qc.invalidateQueries({ queryKey: queryKeys.employees });
       qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
     },

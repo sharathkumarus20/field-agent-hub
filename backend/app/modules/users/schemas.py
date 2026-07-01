@@ -21,6 +21,12 @@ class EmployeeCreate(BaseModel):
     branch_id: str
 
 
+class EmployeeUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    phone_number: str | None = Field(default=None, min_length=6, max_length=20)
+    branch_id: str | None = None
+
+
 class EmployeeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

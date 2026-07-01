@@ -14,6 +14,7 @@ from app.modules.users.schemas import (
     BranchRead,
     EmployeeCreate,
     EmployeeRead,
+    EmployeeUpdate,
 )
 
 router = APIRouter(tags=["users"])
@@ -64,6 +65,16 @@ def get_employee(
     db: Session = Depends(get_db),
 ):
     return service.get_employee(db, employee_id)
+
+
+@router.patch("/employees/{employee_id}", response_model=EmployeeRead)
+def update_employee(
+    employee_id: str,
+    payload: EmployeeUpdate,
+    _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    return service.update_employee(db, employee_id, payload)
 
 
 @router.get("/me", response_model=EmployeeRead)
