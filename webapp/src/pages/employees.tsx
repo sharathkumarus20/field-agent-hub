@@ -35,8 +35,19 @@ export default function Employees() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.phone_number.length !== 10) {
+      toast({
+        title: "Enter a valid 10-digit phone number",
+        description: "Indian mobile numbers have exactly 10 digits after +91.",
+        variant: "destructive",
+      });
+      return;
+    }
     try {
-      await createEmployee.mutateAsync(formData);
+      await createEmployee.mutateAsync({
+        ...formData,
+        phone_number: `+91${formData.phone_number}`,
+      });
       setIsCreateOpen(false);
       setFormData({ name: "", phone_number: "", branch_id: "" });
       toast({ title: "Employee created successfully" });
@@ -82,14 +93,23 @@ export default function Employees() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="phone">Phone Number</Label>
-                <Input 
-                  id="phone" 
-                  value={formData.phone_number} 
-                  onChange={e => setFormData({ ...formData, phone_number: e.target.value })} 
-                  placeholder="+1..." 
-                  required 
-                  data-testid="input-phone"
-                />
+                <div className="flex">
+                  <span className="inline-flex items-center px-3 rounded-l-md border border-r-0 border-input bg-muted text-sm text-muted-foreground select-none">
+                    +91
+                  </span>
+                  <Input 
+                    id="phone" 
+                    type="tel"
+                    inputMode="numeric"
+                    value={formData.phone_number} 
+                    onChange={e => setFormData({ ...formData, phone_number: e.target.value.replace(/\D/g, "").slice(-10) })} 
+                    placeholder="98xxxxxxxx" 
+                    maxLength={10}
+                    className="rounded-l-none"
+                    required 
+                    data-testid="input-phone"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch</Label>

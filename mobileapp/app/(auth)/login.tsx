@@ -18,8 +18,8 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const normalized = phone.replace(/[^\d+]/g, "").trim();
-  const canSubmit = normalized.length >= 8 && !submitting;
+  const normalized = `+91${phone}`;
+  const canSubmit = phone.length === 10 && !submitting;
 
   async function handleSubmit() {
     if (!canSubmit) return;
@@ -77,17 +77,19 @@ export default function LoginScreen() {
           <View style={styles.form}>
             <TextField
               label="Mobile number"
-              placeholder="+91 98xxxxxxxx"
+              prefix="+91"
+              placeholder="98xxxxxxxx"
               value={phone}
               onChangeText={(t) => {
-                setPhone(t);
+                setPhone(t.replace(/\D/g, "").slice(-10));
                 if (error) setError(null);
               }}
-              keyboardType="phone-pad"
+              keyboardType="number-pad"
+              maxLength={10}
               autoComplete="tel"
               textContentType="telephoneNumber"
               autoFocus
-              hint="Include your country code."
+              hint="Enter your 10-digit mobile number."
               error={error}
               onSubmitEditing={handleSubmit}
               returnKeyType="send"

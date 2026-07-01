@@ -13,6 +13,7 @@ interface TextFieldProps extends TextInputProps {
   label?: string;
   hint?: string;
   error?: string | null;
+  prefix?: string;
 }
 
 export function TextField({
@@ -20,9 +21,11 @@ export function TextField({
   hint,
   error,
   style,
+  prefix,
   ...inputProps
 }: TextFieldProps) {
   const colors = useColors();
+  const borderColor = error ? colors.destructive : colors.border;
 
   return (
     <View style={styles.group}>
@@ -31,20 +34,42 @@ export function TextField({
           {label}
         </Text>
       ) : null}
-      <TextInput
-        placeholderTextColor={colors.mutedForeground}
-        style={[
-          styles.input,
-          {
-            backgroundColor: colors.card,
-            borderColor: error ? colors.destructive : colors.border,
-            color: colors.foreground,
-            borderRadius: colors.radius,
-          },
-          style,
-        ]}
-        {...inputProps}
-      />
+      {prefix ? (
+        <View
+          style={[
+            styles.row,
+            {
+              backgroundColor: colors.card,
+              borderColor,
+              borderRadius: colors.radius,
+            },
+          ]}
+        >
+          <Text style={[styles.prefix, { color: colors.foreground }]}>
+            {prefix}
+          </Text>
+          <TextInput
+            placeholderTextColor={colors.mutedForeground}
+            style={[styles.rowInput, { color: colors.foreground }, style]}
+            {...inputProps}
+          />
+        </View>
+      ) : (
+        <TextInput
+          placeholderTextColor={colors.mutedForeground}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.card,
+              borderColor,
+              color: colors.foreground,
+              borderRadius: colors.radius,
+            },
+            style,
+          ]}
+          {...inputProps}
+        />
+      )}
       {error ? (
         <Text style={[styles.helper, { color: colors.destructive }]}>
           {error}
@@ -65,6 +90,24 @@ const styles = StyleSheet.create({
     minHeight: 52,
     borderWidth: 1,
     paddingHorizontal: 16,
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 52,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+  },
+  prefix: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 16,
+    marginRight: 8,
+  },
+  rowInput: {
+    flex: 1,
+    minHeight: 52,
     fontFamily: "Inter_400Regular",
     fontSize: 16,
   },
