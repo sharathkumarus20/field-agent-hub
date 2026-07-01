@@ -1,4 +1,4 @@
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
 import {
@@ -90,8 +90,8 @@ export default function NewTripScreen() {
                       },
                     ]}
                   >
-                    <Feather
-                      name={option.icon as keyof typeof Feather.glyphMap}
+                    <MaterialCommunityIcons
+                      name={option.icon as keyof typeof MaterialCommunityIcons.glyphMap}
                       size={22}
                       color={selected ? colors.primary : colors.mutedForeground}
                     />

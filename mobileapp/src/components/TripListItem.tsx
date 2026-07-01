@@ -1,4 +1,4 @@
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,9 +13,12 @@ import {
 } from "@/src/lib/format";
 import type { Trip } from "@/src/types";
 
-function transportIcon(mode: string): keyof typeof Feather.glyphMap {
+function transportIcon(
+  mode: string,
+): keyof typeof MaterialCommunityIcons.glyphMap {
   const match = TRANSPORT_OPTIONS.find((o) => o.value === mode);
-  return (match?.icon ?? "navigation") as keyof typeof Feather.glyphMap;
+  return (match?.icon ??
+    "map-marker") as keyof typeof MaterialCommunityIcons.glyphMap;
 }
 
 export function TripListItem({ trip }: { trip: Trip }) {
@@ -36,7 +39,7 @@ export function TripListItem({ trip }: { trip: Trip }) {
       ]}
     >
       <View style={[styles.iconWrap, { backgroundColor: colors.accent }]}>
-        <Feather
+        <MaterialCommunityIcons
           name={transportIcon(trip.mode_of_transport)}
           size={20}
           color={colors.accentForeground}

@@ -3,10 +3,11 @@
 import type { TripStatus } from "@/src/types";
 
 export const TRANSPORT_OPTIONS = [
-  { value: "WALK", label: "Walking", icon: "navigation" },
-  { value: "BIKE", label: "Bike", icon: "wind" },
-  { value: "CAR", label: "Car", icon: "truck" },
-  { value: "PUBLIC_TRANSPORT", label: "Public transport", icon: "map" },
+  { value: "TWO_WHEELER", label: "2 Wheeler", icon: "motorbike" },
+  { value: "THREE_WHEELER", label: "3 Wheeler", icon: "rickshaw" },
+  { value: "FOUR_WHEELER", label: "4 Wheeler", icon: "car" },
+  { value: "BUS", label: "Bus", icon: "bus" },
+  { value: "METRO", label: "Metro", icon: "subway-variant" },
 ] as const;
 
 export function transportLabel(value: string): string {
