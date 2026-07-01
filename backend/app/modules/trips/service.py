@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.base import utcnow
+from app.modules.trips.geocoding import geocoding_client
 from app.modules.trips.models import TrackingPing, Trip, TripStatus
 from app.modules.trips.route_builder import build_route
 from app.modules.trips.schemas import PingCreate, TripCreate
@@ -14,12 +15,25 @@ from app.modules.users.models import FieldEmployee
 
 
 def create_trip(db: Session, employee_id: str, data: TripCreate) -> Trip:
+    destination_text = data.destination_text.strip()
+    destination_lat = data.destination_lat
+    destination_lng = data.destination_lng
+
+    # Best-effort: when the client did not supply coordinates, resolve them from
+    # the destination address via Google Geocoding. Failures are swallowed so
+    # trip creation always succeeds (coordinates simply remain null, as before).
+    if destination_lat is None or destination_lng is None:
+        coords = geocoding_client.geocode(destination_text)
+        if coords is not None:
+            destination_lat = coords["lat"]
+            destination_lng = coords["lng"]
+
     trip = Trip(
         employee_id=employee_id,
         mode_of_transport=data.mode_of_transport.strip(),
-        destination_text=data.destination_text.strip(),
-        destination_lat=data.destination_lat,
-        destination_lng=data.destination_lng,
+        destination_text=destination_text,
+        destination_lat=destination_lat,
+        destination_lng=destination_lng,
         status=TripStatus.CREATED,
     )
     db.add(trip)

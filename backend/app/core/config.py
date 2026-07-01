@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     telenity_base_url: str = ""
     telenity_api_key: str | None = None
 
+    # --- Google Maps (server-side geocoding of trip destinations) ---
+    # Optional server-side key. When set, trip creation geocodes the
+    # destination address into coordinates. Best-effort: if unset or the
+    # request fails, coordinates stay null and the existing flow is unaffected.
+    google_maps_api_key: str | None = None
+
     # --- CORS ---
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
 

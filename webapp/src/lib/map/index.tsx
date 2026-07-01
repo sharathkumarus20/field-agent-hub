@@ -4,6 +4,7 @@
 // rest of the app continues to use <MapView /> unchanged.
 
 import { env } from "@/lib/env";
+import { GoogleMap } from "@/lib/map/GoogleMap";
 import { PlaceholderMap } from "@/lib/map/PlaceholderMap";
 import type { MapProvider, MapViewProps } from "@/lib/map/types";
 
@@ -13,8 +14,17 @@ const placeholderProvider: MapProvider = {
   MapView: PlaceholderMap,
 };
 
+const googleProvider: MapProvider = {
+  id: "google",
+  available: true,
+  MapView: GoogleMap,
+};
+
 export function resolveMapProvider(): MapProvider {
-  // Future: if (env.googleMapsApiKey) return googleMapsProvider;
+  // Use the real Google Maps provider once a key is configured; otherwise fall
+  // back to the self-contained placeholder. The GoogleMap component itself also
+  // degrades to the placeholder if the script fails to load at runtime.
+  if (env.googleMapsApiKey) return googleProvider;
   return placeholderProvider;
 }
 
