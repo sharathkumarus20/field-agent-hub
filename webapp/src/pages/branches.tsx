@@ -6,8 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
-import { Building2, Plus, Users, Navigation } from "lucide-react";
+import { Building2, Plus, Users, Navigation, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 
 export default function Branches() {
   const { data: branches, isLoading: branchesLoading } = useBranches();
@@ -91,12 +92,14 @@ export default function Branches() {
           branches?.map(branch => {
             const stats = getBranchStats(branch.id);
             return (
-              <Card key={branch.id} className="hover:border-primary/50 transition-colors">
+              <Link key={branch.id} href={`/branches/${branch.id}`} data-testid={`link-branch-${branch.id}`}>
+                <Card className="cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all">
                 <CardHeader className="flex flex-row items-center gap-4 space-y-0 pb-2">
                   <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
                     <Building2 className="w-5 h-5" />
                   </div>
-                  <CardTitle className="text-lg">{branch.name}</CardTitle>
+                  <CardTitle className="text-lg flex-1">{branch.name}</CardTitle>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-2 gap-4 mt-4">
@@ -114,7 +117,8 @@ export default function Branches() {
                     </div>
                   </div>
                 </CardContent>
-              </Card>
+                </Card>
+              </Link>
             );
           })
         )}

@@ -14,6 +14,7 @@ import Dashboard from "@/pages/dashboard";
 import Employees from "@/pages/employees";
 import EmployeeDetail from "@/pages/employee-detail";
 import Branches from "@/pages/branches";
+import BranchDetail from "@/pages/branch-detail";
 import TripDetail from "@/pages/trip-detail";
 import Config from "@/pages/config";
 import CreateAdmin from "@/pages/create-admin";
@@ -48,6 +49,7 @@ function Router() {
               <Route path="/employees" component={Employees} />
               <Route path="/employees/:id" component={EmployeeDetail} />
               <Route path="/branches" component={Branches} />
+              <Route path="/branches/:id" component={BranchDetail} />
               <Route path="/trips/:id" component={TripDetail} />
               <Route path="/config" component={Config} />
               <Route path="/admins/new" component={CreateAdmin} />
