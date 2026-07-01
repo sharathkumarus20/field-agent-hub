@@ -40,6 +40,12 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
   uses the SVG placeholder. Don't expect the real map to appear in web preview.
 - Pin `react-native-webview` to the Expo-SDK-expected version (`npx expo install`
   reports it) or Metro warns on every start.
+- Readiness for injecting into the Maps WebView must come from the PAGE, not
+  `onLoadEnd`. `onLoadEnd` fires when the HTML doc loads, but the Google Maps
+  script is `async defer`, so `map` is still null then and any injected
+  `setPlayback` is dropped by its `if (!map) return` guard. Have `initRouteMap`
+  post a `map-ready` message (`window.ReactNativeWebView.postMessage`) AFTER the
+  map is drawn, and flush the current playback index in RN `onMessage`.
 
 ## Offline-resilient GPS pings (no-signal areas)
 - Each ping carries a device-minted `client_id`; the backend de-dupes on

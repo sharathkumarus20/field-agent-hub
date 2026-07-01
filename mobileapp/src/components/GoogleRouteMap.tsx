@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { WebView } from "react-native-webview";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
 import { useColors } from "@/hooks/useColors";
 import { env } from "@/src/lib/env";
@@ -176,6 +176,13 @@ function buildHtml(
           clickableIcons: false,
         });
         drawRoute();
+        // Signal readiness only once the map exists and the route is drawn, so
+        // the RN side can flush the latest playback index. onLoadEnd is too
+        // early: the Google Maps script loads asynchronously, so the map is
+        // still null when the HTML document finishes loading.
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage('map-ready');
+        }
       };
     </script>
     <script async defer src="${scriptSrc}"></script>
@@ -276,12 +283,17 @@ export function GoogleRouteMap({ route, playbackIndex, height = 280 }: GoogleRou
         domStorageEnabled
         scrollEnabled={false}
         androidLayerType={Platform.OS === "android" ? "hardware" : undefined}
-        onLoadEnd={() => {
-          readyRef.current = true;
-          const idx = playbackIndex ?? -1;
-          webRef.current?.injectJavaScript(
-            `window.setPlayback && window.setPlayback(${idx}); true;`,
-          );
+        onMessage={(event: WebViewMessageEvent) => {
+          // The page posts "map-ready" only after the Google Maps script has
+          // loaded and the route is drawn — the reliable moment to push the
+          // current playback position (onLoadEnd is too early; see initRouteMap).
+          if (event.nativeEvent.data === "map-ready") {
+            readyRef.current = true;
+            const idx = playbackIndex ?? -1;
+            webRef.current?.injectJavaScript(
+              `window.setPlayback && window.setPlayback(${idx}); true;`,
+            );
+          }
         }}
       />
       <View
