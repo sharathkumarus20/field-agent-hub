@@ -224,6 +224,15 @@ export default function TripDetailScreen() {
   const meta = TRIP_STATUS_META[data.status];
   const routeData = route.data ?? null;
 
+  // Planned "distance to cover": before the trip starts the backend can't
+  // compute it (no start fix / pings yet), so use the same Google directions
+  // that power the pre-start "Route distance" card (device → destination).
+  // Once started, the backend's planned_distance_km (start → destination) wins.
+  const distanceToCoverKm =
+    isPlanned && directions.data
+      ? directions.data.distance_meters / 1000
+      : (routeData?.planned_distance_km ?? null);
+
   // Live position drives the moving map dot + camera follow while active.
   const livePosition = isActive ? tracking.position : null;
   // The actual road route to draw before the trip starts.
@@ -359,7 +368,7 @@ export default function TripDetailScreen() {
             <>
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <View style={styles.metaGrid}>
-                <MetaItem label="Distance to cover" value={formatDistanceKm(routeData.planned_distance_km)} />
+                <MetaItem label="Distance to cover" value={formatDistanceKm(distanceToCoverKm)} />
                 <MetaItem label="Total distance covered" value={formatDistanceKm(routeData.total_distance_km)} />
                 <MetaItem label="Tracked" value={formatDistanceKm(routeData.tracked_distance_km)} />
                 <MetaItem label="Untracked" value={formatDistanceKm(routeData.untracked_distance_km)} />
