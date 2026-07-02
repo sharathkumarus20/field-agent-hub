@@ -8,6 +8,7 @@ export const TRANSPORT_OPTIONS = [
   { value: "FOUR_WHEELER", label: "4 Wheeler", icon: "car" },
   { value: "BUS", label: "Bus", icon: "bus" },
   { value: "METRO", label: "Metro", icon: "subway-variant" },
+  { value: "WALKING", label: "Walking", icon: "walk" },
 ] as const;
 
 export function transportLabel(value: string): string {
