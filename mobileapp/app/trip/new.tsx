@@ -22,8 +22,12 @@ import {
 } from "@/src/api/places.api";
 import { Button } from "@/src/components/ui/Button";
 import { TextField } from "@/src/components/ui/TextField";
-import { useCreateTrip, usePlaceAutocomplete } from "@/src/hooks/queries";
-import { showAlert } from "@/src/lib/alert";
+import {
+  useCreateTrip,
+  useMyTrips,
+  usePlaceAutocomplete,
+} from "@/src/hooks/queries";
+import { showAlert, showConfirm } from "@/src/lib/alert";
 import {
   TRANSPORT_OPTIONS,
   transportLabel,
@@ -40,6 +44,11 @@ export default function NewTripScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const createTrip = useCreateTrip();
+  // Only one trip may run at a time. This screen is normally unreachable while a
+  // trip is active (the trips/dashboard entry points guard it), but guard here
+  // too in case it's opened directly (deep link, stale navigation).
+  const { data: trips } = useMyTrips();
+  const activeTrip = (trips ?? []).find((t) => t.status === "ACTIVE");
 
   const [transport, setTransport] = useState<string>(TRANSPORT_OPTIONS[2].value);
   const [destination, setDestination] = useState("");
@@ -108,7 +117,8 @@ export default function NewTripScreen() {
   const showSuggestions =
     searchEnabled && destination.trim().length >= 3 && suggestions.length > 0;
 
-  const canSubmit = destination.trim().length > 0 && !createTrip.isPending;
+  const canSubmit =
+    destination.trim().length > 0 && !createTrip.isPending && !activeTrip;
 
   function handleChangeDestination(text: string) {
     setDestination(text);
@@ -191,6 +201,18 @@ export default function NewTripScreen() {
   }, [selected, transport]);
 
   async function handleCreate() {
+    if (activeTrip) {
+      showConfirm(
+        "Trip in progress",
+        "You already have a trip in progress. Finish it before starting a new one.",
+        {
+          confirmText: "Open active trip",
+          cancelText: "Dismiss",
+          onConfirm: () => router.replace(`/trip/${activeTrip.id}`),
+        },
+      );
+      return;
+    }
     if (!canSubmit) return;
     setError(null);
     try {
@@ -469,6 +491,24 @@ export default function NewTripScreen() {
             ) : null}
           </View>
 
+          {activeTrip ? (
+            <View
+              style={[
+                styles.activeBanner,
+                {
+                  backgroundColor: colors.accent,
+                  borderColor: colors.primary,
+                  borderRadius: colors.radius + 2,
+                },
+              ]}
+            >
+              <Feather name="alert-circle" size={18} color={colors.primary} />
+              <Text style={[styles.activeBannerText, { color: colors.foreground }]}>
+                You have a trip in progress. Finish it before starting a new one.
+              </Text>
+            </View>
+          ) : null}
+
           <Button
             label="Create trip"
             onPress={handleCreate}
@@ -535,5 +575,13 @@ const styles = StyleSheet.create({
   distanceRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   distanceText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
   pinNote: { fontFamily: "Inter_400Regular", fontSize: 13 },
+  activeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderWidth: 1.5,
+  },
+  activeBannerText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
   hint: { fontFamily: "Inter_400Regular", fontSize: 13, textAlign: "center" },
 });

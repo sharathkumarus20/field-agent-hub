@@ -15,6 +15,22 @@ from app.modules.users.models import FieldEmployee
 
 
 def create_trip(db: Session, employee_id: str, data: TripCreate) -> Trip:
+    # A field agent may only run one trip at a time. Reject a new trip while an
+    # ACTIVE ("in progress") trip already exists for this employee. This is the
+    # authoritative guard behind the mobile client's UX guard; CREATED trips are
+    # intentionally allowed so the normal create -> start -> end flow is intact.
+    active_trip = db.scalars(
+        select(Trip.id).where(
+            Trip.employee_id == employee_id,
+            Trip.status == TripStatus.ACTIVE,
+        )
+    ).first()
+    if active_trip is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a trip in progress. Finish it before starting a new one.",
+        )
+
     destination_text = data.destination_text.strip()
     destination_lat = data.destination_lat
     destination_lng = data.destination_lng

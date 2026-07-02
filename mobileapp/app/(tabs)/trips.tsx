@@ -9,6 +9,7 @@ import { Card } from "@/src/components/ui/Card";
 import { ScreenContainer } from "@/src/components/ui/ScreenContainer";
 import { TripListItem } from "@/src/components/TripListItem";
 import { useMyTrips } from "@/src/hooks/queries";
+import { showConfirm } from "@/src/lib/alert";
 
 export default function TripsScreen() {
   const colors = useColors();
@@ -21,6 +22,25 @@ export default function TripsScreen() {
   );
 
   const list = trips ?? [];
+  const activeTrip = list.find((t) => t.status === "ACTIVE");
+
+  function handleNew() {
+    // A field agent can only run one trip at a time — block starting another
+    // while one is in progress and offer to open the active one instead.
+    if (activeTrip) {
+      showConfirm(
+        "Trip in progress",
+        "You already have a trip in progress. Finish it before starting a new one.",
+        {
+          confirmText: "Open active trip",
+          cancelText: "Dismiss",
+          onConfirm: () => router.push(`/trip/${activeTrip.id}`),
+        },
+      );
+      return;
+    }
+    router.push("/trip/new");
+  }
 
   return (
     <ScreenContainer
@@ -39,7 +59,7 @@ export default function TripsScreen() {
           label="New"
           fullWidth={false}
           icon={<Feather name="plus" size={16} color={colors.primaryForeground} />}
-          onPress={() => router.push("/trip/new")}
+          onPress={handleNew}
           style={styles.newBtn}
         />
       </View>
