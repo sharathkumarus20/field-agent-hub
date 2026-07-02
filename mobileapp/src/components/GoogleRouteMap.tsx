@@ -21,6 +21,13 @@ interface GoogleRouteMapProps {
   /** Agent's current position (pre-start), start of the planned-route line. */
   origin?: MapLatLng | null;
   height?: number;
+  /**
+   * Called when the Google Maps script fails to authenticate/load (bad or
+   * restricted key, billing disabled, Maps JS API not enabled, or network).
+   * The caller falls back to the SVG placeholder instead of showing Google's
+   * "Something went wrong" error page.
+   */
+  onError?: () => void;
 }
 
 function isUntracked(type: string): boolean {
@@ -88,6 +95,22 @@ function buildHtml(
       var DATA = ${payload};
       var map = null;
       var playbackMarker = null;
+      var errorReported = false;
+
+      function reportMapError() {
+        if (errorReported) return;
+        errorReported = true;
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage('map-error');
+        }
+      }
+      // Google calls this global when the API key is rejected (invalid or
+      // referer/app-restricted key, billing disabled, or the Maps JS API not
+      // enabled) — the exact cause of the "Something went wrong" screen.
+      window.gm_authFailure = reportMapError;
+      // Safety net: if the script never loads or initRouteMap never runs, bail
+      // out so the RN side can swap in the SVG placeholder.
+      setTimeout(function () { if (!map) reportMapError(); }, 8000);
 
       function makeDot(color, scale) {
         return {
@@ -244,7 +267,7 @@ function buildHtml(
         }
       };
     </script>
-    <script async defer src="${scriptSrc}"></script>
+    <script async defer src="${scriptSrc}" onerror="reportMapError()"></script>
   </body>
 </html>`;
 }
@@ -264,6 +287,7 @@ export function GoogleRouteMap({
   destination,
   origin,
   height = 280,
+  onError,
 }: GoogleRouteMapProps) {
   const colors = useColors();
   const webRef = useRef<WebView>(null);
@@ -359,6 +383,12 @@ export function GoogleRouteMap({
         scrollEnabled={false}
         androidLayerType={Platform.OS === "android" ? "hardware" : undefined}
         onMessage={(event: WebViewMessageEvent) => {
+          // The Google Maps script failed to authenticate/load — fall back to
+          // the SVG placeholder instead of Google's "Something went wrong" page.
+          if (event.nativeEvent.data === "map-error") {
+            onError?.();
+            return;
+          }
           // The page posts "map-ready" only after the Google Maps script has
           // loaded and the route is drawn — the reliable moment to push the
           // current playback position (onLoadEnd is too early; see initRouteMap).
@@ -370,6 +400,8 @@ export function GoogleRouteMap({
             );
           }
         }}
+        onError={() => onError?.()}
+        onHttpError={() => onError?.()}
       />
       <View
         style={[styles.providerTag, { backgroundColor: colors.card, borderColor: colors.border }]}

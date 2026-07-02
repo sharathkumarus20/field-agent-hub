@@ -1,10 +1,11 @@
 import { Feather } from "@expo/vector-icons";
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import { useColors } from "@/hooks/useColors";
 import { GoogleRouteMap } from "@/src/components/GoogleRouteMap";
+import { env } from "@/src/lib/env";
 import { getMapProvider, makeProjector } from "@/src/lib/maps";
 import type { RouteResponse } from "@/src/types";
 
@@ -47,10 +48,22 @@ export function RouteMap({
   origin,
   height = 280,
 }: RouteMapProps) {
+  // If the Google Maps script can't authenticate/load on the device (bad or
+  // restricted key, billing off, Maps JS API not enabled, or network), we fall
+  // back to the SVG placeholder rather than showing Google's error page.
+  const [googleFailed, setGoogleFailed] = useState(false);
+
+  // A configuration change (e.g. the API key being set) should give the live
+  // map another chance instead of staying stuck on the placeholder.
+  const apiKey = env.googleMapsApiKey;
+  useEffect(() => {
+    setGoogleFailed(false);
+  }, [apiKey]);
+
   // react-native-webview has no web build, so the real Google provider is only
   // used on native platforms. The web preview always falls back to the SVG
   // placeholder (full device/map flows require an Expo Go / device build).
-  if (getMapProvider() === "google" && Platform.OS !== "web") {
+  if (getMapProvider() === "google" && Platform.OS !== "web" && !googleFailed) {
     return (
       <GoogleRouteMap
         route={route}
@@ -58,6 +71,7 @@ export function RouteMap({
         destination={destination}
         origin={origin}
         height={height}
+        onError={() => setGoogleFailed(true)}
       />
     );
   }

@@ -41,6 +41,16 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
   NO web build (it shows "does not support this platform" on web), so `RouteMap`
   gates the Google provider on `Platform.OS !== "web"` — the web preview always
   uses the SVG placeholder. Don't expect the real map to appear in web preview.
+- Loading the Maps JS API inside the WebView can be **rejected on-device** even
+  when the key looks fine: referer/app-restricted keys, billing off, or the Maps
+  JS API not enabled all yield Google's "Sorry! Something went wrong" page inside
+  the WebView. The publishable key must permit the WebView origin (WebView HTML
+  has an about:blank origin, so an *unrestricted* key or an Android-app
+  restriction that matches is required). Always give the WebView a graceful
+  fallback to the SVG placeholder instead of surfacing Google's error: detect
+  failure via `window.gm_authFailure`, the script tag's `onerror`, and a
+  no-`initRouteMap` timeout, post a message to RN, and have `RouteMap` swap to
+  the placeholder (reset the fallback flag when the key changes so it retries).
 - Pin `react-native-webview` to the Expo-SDK-expected version (`npx expo install`
   reports it) or Metro warns on every start.
 - Readiness for injecting into the Maps WebView must come from the PAGE, not
