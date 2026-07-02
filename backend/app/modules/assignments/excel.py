@@ -15,7 +15,57 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+
+
+# Canonical header row and a couple of example rows for the downloadable
+# template. These headers match the required/optional columns the parser expects
+# so an admin can fill in their own data and upload it directly.
+_TEMPLATE_HEADERS = [
+    "Branch Name",
+    "Agent Name",
+    "Destination Location",
+    "Customer Name",
+]
+_TEMPLATE_EXAMPLES = [
+    ["Mumbai Central", "Ravi Kumar", "Bandra Kurla Complex, Mumbai", "Acme Corp"],
+    ["Mumbai Central", "", "Andheri East, Mumbai", "Beta Ltd"],
+    ["Pune Station", "Priya Sharma", "Hinjewadi Phase 1, Pune", "Gamma Traders"],
+]
+
+
+def build_template_xlsx() -> bytes:
+    """Return an .xlsx template (header row + example rows) as bytes.
+
+    The blank Agent Name in the second example illustrates that a row without an
+    agent lands in the branch pool for manual assignment.
+    """
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Trips"
+
+    header_fill = PatternFill("solid", fgColor="1F2937")
+    header_font = Font(bold=True, color="FFFFFF")
+    for col_idx, title in enumerate(_TEMPLATE_HEADERS, start=1):
+        cell = sheet.cell(row=1, column=col_idx, value=title)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    for row_idx, example in enumerate(_TEMPLATE_EXAMPLES, start=2):
+        for col_idx, value in enumerate(example, start=1):
+            sheet.cell(row=row_idx, column=col_idx, value=value)
+
+    # Sensible column widths so the template is readable on open.
+    for col_idx, width in enumerate((22, 20, 34, 22), start=1):
+        sheet.column_dimensions[chr(64 + col_idx)].width = width
+    sheet.freeze_panes = "A2"
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    return buffer.getvalue()
 
 
 @dataclass

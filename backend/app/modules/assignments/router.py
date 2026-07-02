@@ -1,12 +1,13 @@
 """Routes for trip assignments (admin management + agent's assigned trips)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.deps import get_current_admin, get_current_employee
 from app.modules.assignments import service
+from app.modules.assignments.excel import build_template_xlsx
 from app.modules.assignments.models import AssignmentStatus
 from app.modules.assignments.schemas import (
     AssignmentAssign,
@@ -20,6 +21,23 @@ router = APIRouter(tags=["assignments"])
 
 
 # --- Admin: bulk upload + management ---
+@router.get("/assignments/template")
+def download_template(_: Admin = Depends(get_current_admin)):
+    """Download a ready-to-fill .xlsx template with example rows."""
+    content = build_template_xlsx()
+    return Response(
+        content=content,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": (
+                'attachment; filename="trip-assignments-template.xlsx"'
+            )
+        },
+    )
+
+
 @router.post(
     "/assignments/upload",
     response_model=UploadResult,

@@ -38,7 +38,8 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Upload, ClipboardList, MapPin, X } from "lucide-react";
+import { Upload, ClipboardList, MapPin, X, Download } from "lucide-react";
+import { downloadAssignmentTemplate } from "@/api/assignments.api";
 import { useToast } from "@/hooks/use-toast";
 import type { Assignment, AssignmentStatus, AssignmentUploadResult } from "@/types";
 
@@ -65,6 +66,22 @@ export default function Assignments() {
   const [uploadResult, setUploadResult] = useState<AssignmentUploadResult | null>(
     null,
   );
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+
+  const handleDownloadTemplate = async () => {
+    setDownloadingTemplate(true);
+    try {
+      await downloadAssignmentTemplate();
+    } catch (error: any) {
+      toast({
+        title: "Download failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -127,7 +144,7 @@ export default function Assignments() {
             Upload trips from Excel and assign them to agents by branch.
           </p>
         </div>
-        <div>
+        <div className="flex items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -136,6 +153,15 @@ export default function Assignments() {
             onChange={handleFileSelected}
             data-testid="input-upload-file"
           />
+          <Button
+            variant="outline"
+            onClick={handleDownloadTemplate}
+            disabled={downloadingTemplate}
+            data-testid="button-download-template"
+          >
+            <Download className="w-4 h-4 mr-2" />
+            {downloadingTemplate ? "Preparing..." : "Download Template"}
+          </Button>
           <Button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploadAssignments.isPending}

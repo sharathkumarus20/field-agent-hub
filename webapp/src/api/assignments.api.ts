@@ -30,6 +30,47 @@ export function cancelAssignment(assignmentId: string): Promise<Assignment> {
   });
 }
 
+// Downloads the reference .xlsx template (header row + example rows) and
+// triggers a browser save. Goes direct (not the JSON client) because the
+// response is a binary file, while reusing the same base URL and bearer token.
+export async function downloadAssignmentTemplate(): Promise<void> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  let response: Response;
+  try {
+    response = await fetch(`${env.apiBaseUrl}/assignments/template`, {
+      method: "GET",
+      headers,
+    });
+  } catch {
+    throw new ApiError(0, "Network error — could not reach the server.", null);
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearAuth();
+      emitUnauthorized();
+    }
+    throw new ApiError(
+      response.status,
+      response.statusText || "Could not download the template.",
+      null,
+    );
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "trip-assignments-template.xlsx";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 // Multipart upload. The shared JSON client can't send FormData, so this posts
 // directly while reusing the same base URL, bearer token, and error shape.
 export async function uploadAssignments(
