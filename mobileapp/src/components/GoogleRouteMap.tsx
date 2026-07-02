@@ -62,6 +62,47 @@ function isUntracked(type: string): boolean {
   return /untrack|gap/i.test(type);
 }
 
+const toRad = (d: number) => (d * Math.PI) / 180;
+const toDeg = (r: number) => (r * 180) / Math.PI;
+
+// Great-circle distance in metres (haversine) — used to pick a stable
+// look-ahead point for the navigation heading.
+function metersBetween(a: RNLatLng, b: RNLatLng): number {
+  const R = 6371000;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLng = toRad(b.longitude - a.longitude);
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// Initial compass bearing (degrees, 0–360, clockwise from north) from a → b.
+function bearingBetween(a: RNLatLng, b: RNLatLng): number {
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const dLng = toRad(b.longitude - a.longitude);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+// The first route coordinate meaningfully ahead of `from` (>= ~20m), so the
+// travel-direction heading doesn't jitter on near-identical polyline points.
+function lookAhead(from: RNLatLng, coords: RNLatLng[]): RNLatLng | null {
+  for (const c of coords) {
+    if (metersBetween(from, c) >= 20) return c;
+  }
+  return coords.length > 0 ? coords[coords.length - 1] : null;
+}
+
+// Google-Maps-navigation zoom: close enough to read the road while moving.
+const NAV_ZOOM = 17.5;
+
 // A region that frames every supplied coordinate with a little padding.
 function regionFor(coords: RNLatLng[]): Region | null {
   if (coords.length === 0) return null;
@@ -121,12 +162,10 @@ export function GoogleRouteMap({
   // user pans the map by hand we pause that follow and surface a "Re-centre"
   // button (Google-Maps style) until they tap it.
   const [followPaused, setFollowPaused] = useState(false);
-  // Custom markers must render their view once before we can freeze redraws.
+  // Custom markers must render their view before we can freeze redraws. Kept
+  // briefly enabled again whenever the marker representation changes (see the
+  // effect keyed on `showArrow` below) so the arrow/dot swap never renders blank.
   const [tracksView, setTracksView] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setTracksView(false), 1200);
-    return () => clearTimeout(t);
-  }, []);
 
   const points = useMemo(() => route?.points ?? [], [route]);
   const pointCoords = useMemo(() => points.map(toCoord), [points]);
@@ -183,6 +222,36 @@ export function GoogleRouteMap({
     return [];
   }, [active, guidanceRoute, currentCoord, destination]);
 
+  // Travel-direction heading (degrees from north) while active: prefer the
+  // road route ahead (where to go next, Google-Maps style), else point straight
+  // at the destination. Drives both the map orientation and the arrow marker.
+  const headingDeg = useMemo<number | null>(() => {
+    if (active !== true || !currentCoord) return null;
+    if (guidanceCoords.length >= 2) {
+      const ahead = lookAhead(currentCoord, guidanceCoords);
+      if (ahead && metersBetween(currentCoord, ahead) >= 1) {
+        return bearingBetween(currentCoord, ahead);
+      }
+    }
+    if (destination) {
+      const dest = toCoord(destination);
+      if (metersBetween(currentCoord, dest) >= 1) {
+        return bearingBetween(currentCoord, dest);
+      }
+    }
+    return null;
+  }, [active, currentCoord, guidanceCoords, destination]);
+
+  // The current-position marker shows a directional arrow while actively
+  // navigating (known heading); otherwise a plain dot. Briefly re-enable marker
+  // view tracking whenever this representation flips so it re-renders on Android.
+  const showArrow = active === true && headingDeg != null;
+  useEffect(() => {
+    setTracksView(true);
+    const t = setTimeout(() => setTracksView(false), 1000);
+    return () => clearTimeout(t);
+  }, [showArrow]);
+
   // Whether the map is able to follow the current position (active trip with a
   // known position). Actual following also requires the user not to have paused
   // it by panning the map by hand.
@@ -229,16 +298,21 @@ export function GoogleRouteMap({
     }
   }, [ready, canFollow, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Follow the live position (navigation style) while tracking is active.
+  // Follow the live position (navigation style) while tracking is active:
+  // recentre on the agent, zoom in close, and rotate the map so the travel
+  // direction points up (Google-Maps / Rapido style).
   const liveLat = following ? currentCoord?.latitude : undefined;
   const liveLng = following ? currentCoord?.longitude : undefined;
+  const liveHeading = following ? (headingDeg ?? undefined) : undefined;
   useEffect(() => {
     if (!ready || !following || liveLat == null || liveLng == null) return;
-    mapRef.current?.animateCamera(
-      { center: { latitude: liveLat, longitude: liveLng }, zoom: 16 },
-      { duration: 700 },
-    );
-  }, [ready, following, liveLat, liveLng]);
+    const camera: Parameters<MapView["animateCamera"]>[0] = {
+      center: { latitude: liveLat, longitude: liveLng },
+      zoom: NAV_ZOOM,
+    };
+    if (liveHeading != null) camera.heading = liveHeading;
+    mapRef.current?.animateCamera(camera, { duration: 700 });
+  }, [ready, following, liveLat, liveLng, liveHeading]);
 
   const showCurrent =
     currentCoord != null && (active === true || pointCoords.length > 0);
@@ -349,19 +423,40 @@ export function GoogleRouteMap({
           />
         ) : null}
 
-        {/* Live / current position dot. */}
+        {/* Live / current position marker. While active with a known heading it's
+            a rotating navigation arrow (Google-Maps style) pointing where to go;
+            otherwise a plain position dot (planned origin / completed playback). */}
         {showCurrent && currentCoord ? (
-          <Marker
-            coordinate={currentCoord}
-            anchor={{ x: 0.5, y: 0.5 }}
-            flat
-            tracksViewChanges={tracksView}
-            zIndex={5}
-          >
-            <View style={[styles.liveOuter, { borderColor: colors.primary }]}>
-              <View style={[styles.liveInner, { backgroundColor: colors.primary }]} />
-            </View>
-          </Marker>
+          showArrow ? (
+            <Marker
+              coordinate={currentCoord}
+              anchor={{ x: 0.5, y: 0.5 }}
+              flat
+              rotation={headingDeg}
+              tracksViewChanges={tracksView}
+              zIndex={6}
+            >
+              <View style={[styles.navArrow, { backgroundColor: colors.primary }]}>
+                <Feather
+                  name="navigation-2"
+                  size={18}
+                  color={colors.primaryForeground}
+                />
+              </View>
+            </Marker>
+          ) : (
+            <Marker
+              coordinate={currentCoord}
+              anchor={{ x: 0.5, y: 0.5 }}
+              flat
+              tracksViewChanges={tracksView}
+              zIndex={5}
+            >
+              <View style={[styles.liveOuter, { borderColor: colors.primary }]}>
+                <View style={[styles.liveInner, { backgroundColor: colors.primary }]} />
+              </View>
+            </Marker>
+          )
         ) : null}
       </MapView>
 
@@ -385,10 +480,12 @@ export function GoogleRouteMap({
           onPress={() => {
             setFollowPaused(false);
             if (currentCoord) {
-              mapRef.current?.animateCamera(
-                { center: currentCoord, zoom: 16 },
-                { duration: 500 },
-              );
+              const camera: Parameters<MapView["animateCamera"]>[0] = {
+                center: currentCoord,
+                zoom: NAV_ZOOM,
+              };
+              if (headingDeg != null) camera.heading = headingDeg;
+              mapRef.current?.animateCamera(camera, { duration: 500 });
             }
           }}
           style={[
@@ -419,6 +516,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   liveInner: { width: 10, height: 10, borderRadius: 5 },
+  navArrow: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 3,
+    borderColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    elevation: 4,
+  },
   providerTag: {
     position: "absolute",
     top: 10,
