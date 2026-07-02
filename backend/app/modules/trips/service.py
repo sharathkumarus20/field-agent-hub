@@ -10,7 +10,7 @@ from app.db.base import utcnow
 from app.modules.trips.geocoding import geocoding_client
 from app.modules.trips.models import TrackingPing, Trip, TripStatus
 from app.modules.trips.places import places_client
-from app.modules.trips.route_builder import build_route
+from app.modules.trips.route_builder import BoundaryFix, build_route
 from app.modules.trips.schemas import PingCreate, TripCreate
 from app.modules.users.models import FieldEmployee
 
@@ -248,12 +248,38 @@ def get_route(db: Session, trip_id: str) -> dict:
             .order_by(TrackingPing.recorded_at)
         ).all()
     )
+    start_fix: BoundaryFix | None = None
+    if trip.start_lat is not None and trip.start_lng is not None:
+        start_fix = {
+            "lat": trip.start_lat,
+            "lng": trip.start_lng,
+            "recorded_at": trip.started_at or trip.created_at,
+        }
+    end_fix: BoundaryFix | None = None
+    if (
+        trip.end_lat is not None
+        and trip.end_lng is not None
+        and trip.ended_at is not None
+    ):
+        end_fix = {
+            "lat": trip.end_lat,
+            "lng": trip.end_lng,
+            "recorded_at": trip.ended_at,
+        }
     route = build_route(
         pings,
         gap_seconds=settings.untracked_gap_seconds,
         gap_meters=settings.untracked_gap_meters,
+        start=start_fix,
+        end=end_fix,
     )
     route["trip_id"] = trip.id
-    first_point = route["points"][0] if route["points"] else None
-    route["planned_distance_km"] = _planned_distance_km(trip, first_point)
+    # Fallback start for planned distance must be a REAL first ping (pings are
+    # ordered by recorded_at) — never a synthetic start/end boundary, or an
+    # end-only trip would compute distance from the destination back to itself.
+    first_ping = pings[0] if pings else None
+    fallback_start = (
+        {"lat": first_ping.lat, "lng": first_ping.lng} if first_ping else None
+    )
+    route["planned_distance_km"] = _planned_distance_km(trip, fallback_start)
     return route
