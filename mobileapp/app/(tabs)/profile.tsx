@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/useColors";
 import { Button } from "@/src/components/ui/Button";
@@ -9,6 +9,7 @@ import { Card } from "@/src/components/ui/Card";
 import { ScreenContainer } from "@/src/components/ui/ScreenContainer";
 import { useConsent } from "@/src/store/consent-context";
 import { useAuth } from "@/src/store/auth-context";
+import { showConfirm } from "@/src/lib/alert";
 import { formatDateTime } from "@/src/lib/format";
 
 function InfoRow({
@@ -44,10 +45,11 @@ export default function ProfileScreen() {
   const { status: consentStatus } = useConsent();
 
   function confirmSignOut() {
-    Alert.alert("Sign out", "Are you sure you want to sign out?", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void signOut() },
-    ]);
+    showConfirm("Sign out", "Are you sure you want to sign out?", {
+      confirmText: "Sign out",
+      destructive: true,
+      onConfirm: () => void signOut(),
+    });
   }
 
   const initials = (employee?.name ?? "?")

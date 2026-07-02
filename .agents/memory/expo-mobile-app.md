@@ -7,9 +7,11 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
 
 ## Testing on the web preview
 - The Expo app renders on web via Metro, so `runTest` (Playwright) can drive it.
-- Native `expo-location` does NOT work in the web preview. Starting/ending a trip
-  from web surfaces a clear message instead of crashing. Full GPS flows need
-  Expo Go / a device — do not treat the web "location unavailable" path as a bug.
+- `expo-location` HAS a web build backed by the browser Geolocation API, so
+  foreground reads/watches work in the web preview (permission prompt applies).
+  Only the background/foreground-service tracking is native-only. RN-web
+  `Alert.alert` is a silent no-op — errors alerted that way are invisible on
+  web; route alerts through a web-aware helper instead.
 - Phone+OTP login IS testable on web because in dev mode the backend returns the
   OTP and the verify screen displays it as "Development code: NNNNNN". A test
   agent reads that code off-screen and enters it.
@@ -30,7 +32,8 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
   before POSTing pings. Define the task at module load and import that module in
   `app/_layout.tsx` so headless invocations can resolve it.
 - `defineTask` and `startLocationUpdatesAsync` are guarded by `Platform.OS !==
-  "web"` — web preview can't run them; the trip screen shows "not available".
+  "web"` — web preview can't run them; the web fallback is a plain foreground
+  geolocation watch that only tracks while the screen stays open.
 
 ## Map provider is native-only
 - The real Google Maps provider (used when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is

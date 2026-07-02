@@ -8,10 +8,22 @@ import { GoogleRouteMap } from "@/src/components/GoogleRouteMap";
 import { getMapProvider, makeProjector } from "@/src/lib/maps";
 import type { RouteResponse } from "@/src/types";
 
+export interface MapLatLng {
+  lat: number;
+  lng: number;
+}
+
 interface RouteMapProps {
   route: RouteResponse | null;
   /** Index into route.points to highlight (trip playback). */
   playbackIndex?: number;
+  /** Trip destination — drawn as a pin so a planned trip shows where it's headed. */
+  destination?: MapLatLng | null;
+  /**
+   * Agent's current position (pre-start). With a destination, a dashed
+   * "planned route" line is drawn between the two.
+   */
+  origin?: MapLatLng | null;
   height?: number;
 }
 
@@ -25,17 +37,40 @@ function isUntracked(type: string): boolean {
  * Chooses a map provider at runtime: when EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is
  * set (and on a native platform), the real Google Maps provider renders the
  * route; otherwise the self-contained SVG placeholder is used. Both preserve
- * tracked vs untracked styling and trip playback — see src/lib/maps.ts.
+ * tracked vs untracked styling, the destination pin / planned-route line, and
+ * trip playback — see src/lib/maps.ts.
  */
-export function RouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) {
+export function RouteMap({
+  route,
+  playbackIndex,
+  destination,
+  origin,
+  height = 280,
+}: RouteMapProps) {
   // react-native-webview has no web build, so the real Google provider is only
   // used on native platforms. The web preview always falls back to the SVG
   // placeholder (full device/map flows require an Expo Go / device build).
   if (getMapProvider() === "google" && Platform.OS !== "web") {
-    return <GoogleRouteMap route={route} playbackIndex={playbackIndex} height={height} />;
+    return (
+      <GoogleRouteMap
+        route={route}
+        playbackIndex={playbackIndex}
+        destination={destination}
+        origin={origin}
+        height={height}
+      />
+    );
   }
 
-  return <PlaceholderRouteMap route={route} playbackIndex={playbackIndex} height={height} />;
+  return (
+    <PlaceholderRouteMap
+      route={route}
+      playbackIndex={playbackIndex}
+      destination={destination}
+      origin={origin}
+      height={height}
+    />
+  );
 }
 
 /**
@@ -43,22 +78,37 @@ export function RouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) 
  *
  * Draws the trip route with react-native-svg (no map SDK / API key required).
  * Tracked legs are solid; untracked legs (GPS gaps) are dashed and amber so
- * they are clearly distinguishable.
+ * they are clearly distinguishable. Before any GPS points exist, the
+ * destination pin (and, when known, the origin with a dashed planned line)
+ * gives the trip a visible schematic route.
  */
-function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapProps) {
+function PlaceholderRouteMap({
+  route,
+  playbackIndex,
+  destination,
+  origin,
+  height = 280,
+}: RouteMapProps) {
   const colors = useColors();
 
   const SIZE = 1000; // SVG viewBox is a 1000x1000 square; container scales it.
 
   const geometry = useMemo(() => {
-    if (!route || route.points.length === 0) return null;
-    const project = makeProjector(route.points);
-    const pts = route.points.map((p) => {
+    const rawPoints = route?.points ?? [];
+    // Every drawn coordinate shares one projector so pins and lines line up.
+    const frame: MapLatLng[] = [...rawPoints];
+    if (destination) frame.push(destination);
+    if (origin) frame.push(origin);
+    if (frame.length === 0) return null;
+
+    const project = makeProjector(frame);
+    const toCanvas = (p: MapLatLng) => {
       const u = project(p);
       return { x: u.x * SIZE, y: u.y * SIZE };
-    });
+    };
 
-    const segments = route.segments.map((seg) => {
+    const pts = rawPoints.map(toCanvas);
+    const segments = (route?.segments ?? []).map((seg) => {
       const a = project(seg.start);
       const b = project(seg.end);
       return {
@@ -70,8 +120,16 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
       };
     });
 
-    return { pts, segments };
-  }, [route]);
+    const dest = destination ? toCanvas(destination) : null;
+    const orig = origin ? toCanvas(origin) : null;
+
+    // Planned leg: from the latest known position (last GPS point, else the
+    // agent's current location) to the destination.
+    const plannedFrom = pts.length > 0 ? pts[pts.length - 1] : orig;
+    const planned = dest && plannedFrom ? { from: plannedFrom, to: dest } : null;
+
+    return { pts, segments, dest, orig, planned };
+  }, [route, destination, origin]);
 
   const gridLines = useMemo(() => {
     const lines: number[] = [];
@@ -79,9 +137,9 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
     return lines;
   }, []);
 
-  const hasGeometry = geometry && geometry.pts.length > 0;
+  const hasPoints = geometry !== null && geometry.pts.length > 0;
   const marker =
-    hasGeometry &&
+    hasPoints &&
     playbackIndex != null &&
     playbackIndex >= 0 &&
     playbackIndex < geometry.pts.length
@@ -123,7 +181,22 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
           </React.Fragment>
         ))}
 
-        {hasGeometry
+        {/* Planned (not yet travelled) leg to the destination. */}
+        {geometry?.planned ? (
+          <Line
+            x1={geometry.planned.from.x}
+            y1={geometry.planned.from.y}
+            x2={geometry.planned.to.x}
+            y2={geometry.planned.to.y}
+            stroke={colors.primary}
+            strokeWidth={5}
+            strokeDasharray="4 18"
+            strokeLinecap="round"
+            opacity={0.9}
+          />
+        ) : null}
+
+        {hasPoints
           ? geometry.segments.map((seg, i) => (
               <Line
                 key={`s${i}`}
@@ -141,7 +214,7 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
 
         {/* When there are no segments yet, connect raw points so a nascent
             trip still shows its path. */}
-        {hasGeometry && geometry.segments.length === 0 && geometry.pts.length > 1 ? (
+        {hasPoints && geometry.segments.length === 0 && geometry.pts.length > 1 ? (
           <Path
             d={geometry.pts
               .map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`)
@@ -154,7 +227,28 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
           />
         ) : null}
 
-        {hasGeometry ? (
+        {/* Origin (current position) marker — shown before any GPS points. */}
+        {!hasPoints && geometry?.orig ? (
+          <>
+            <Circle
+              cx={geometry.orig.x}
+              cy={geometry.orig.y}
+              r={26}
+              fill={colors.primary}
+              opacity={0.2}
+            />
+            <Circle
+              cx={geometry.orig.x}
+              cy={geometry.orig.y}
+              r={13}
+              fill={colors.primary}
+              stroke="#ffffff"
+              strokeWidth={4}
+            />
+          </>
+        ) : null}
+
+        {hasPoints ? (
           <>
             <Circle
               cx={geometry.pts[0].x}
@@ -175,6 +269,28 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
           </>
         ) : null}
 
+        {/* Destination pin. */}
+        {geometry?.dest ? (
+          <>
+            <Circle
+              cx={geometry.dest.x}
+              cy={geometry.dest.y}
+              r={22}
+              fill={colors.destructive}
+              opacity={0.18}
+            />
+            <Circle
+              cx={geometry.dest.x}
+              cy={geometry.dest.y}
+              r={14}
+              fill={colors.destructive}
+              stroke="#ffffff"
+              strokeWidth={4}
+            />
+            <Circle cx={geometry.dest.x} cy={geometry.dest.y} r={4} fill="#ffffff" />
+          </>
+        ) : null}
+
         {marker ? (
           <>
             <Circle cx={marker.x} cy={marker.y} r={28} fill={colors.primary} opacity={0.25} />
@@ -190,7 +306,7 @@ function PlaceholderRouteMap({ route, playbackIndex, height = 280 }: RouteMapPro
         ) : null}
       </Svg>
 
-      {!hasGeometry ? (
+      {!geometry ? (
         <View style={styles.empty} pointerEvents="none">
           <Feather name="map-pin" size={28} color={colors.mutedForeground} />
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>

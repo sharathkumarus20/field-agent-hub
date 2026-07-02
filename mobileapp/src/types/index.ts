@@ -74,9 +74,12 @@ export interface TripCreateInput {
   destination_lng?: number | null;
 }
 
+// Start/end position for a trip. Coordinates are optional: an agent may start
+// a trip where GPS is unavailable (web preview, no fix yet) — the trip still
+// transitions and the coordinates stay null server-side.
 export interface TripLocation {
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
 }
 
 export interface PlaceSuggestion {

@@ -61,7 +61,9 @@ def get_owned_trip(db: Session, trip_id: str, employee_id: str) -> Trip:
     return trip
 
 
-def start_trip(db: Session, trip: Trip, lat: float, lng: float) -> Trip:
+def start_trip(
+    db: Session, trip: Trip, lat: float | None, lng: float | None
+) -> Trip:
     if trip.status != TripStatus.CREATED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -77,7 +79,9 @@ def start_trip(db: Session, trip: Trip, lat: float, lng: float) -> Trip:
     return trip
 
 
-def end_trip(db: Session, trip: Trip, lat: float, lng: float) -> Trip:
+def end_trip(
+    db: Session, trip: Trip, lat: float | None, lng: float | None
+) -> Trip:
     if trip.status != TripStatus.ACTIVE:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

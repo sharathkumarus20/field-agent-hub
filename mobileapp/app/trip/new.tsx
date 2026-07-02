@@ -1,10 +1,8 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import * as Location from "expo-location";
 import { router } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -25,29 +23,17 @@ import {
 import { Button } from "@/src/components/ui/Button";
 import { TextField } from "@/src/components/ui/TextField";
 import { useCreateTrip, usePlaceAutocomplete } from "@/src/hooks/queries";
+import { showAlert } from "@/src/lib/alert";
 import {
   TRANSPORT_OPTIONS,
   transportLabel,
   transportTravelMode,
 } from "@/src/lib/format";
+import { getCurrentLocation } from "@/src/lib/location";
 import type { DistanceResult, PlaceDetails, PlaceSuggestion } from "@/src/types";
 
 function newSessionToken(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-async function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
-  if (Platform.OS === "web") {
-    throw new Error("Location isn't available in the web preview.");
-  }
-  const { status } = await Location.requestForegroundPermissionsAsync();
-  if (status !== "granted") {
-    throw new Error("Location permission is needed to measure distance.");
-  }
-  const pos = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
 }
 
 export default function NewTripScreen() {
@@ -219,7 +205,7 @@ export default function NewTripScreen() {
       const message =
         err instanceof ApiError ? err.message : "Couldn't create the trip.";
       setError(message);
-      Alert.alert("Couldn't create trip", message);
+      showAlert("Couldn't create trip", message);
     }
   }
 

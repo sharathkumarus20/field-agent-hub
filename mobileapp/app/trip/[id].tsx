@@ -1,10 +1,7 @@
 import { Feather } from "@expo/vector-icons";
-import * as Location from "expo-location";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +24,7 @@ import {
   useTripRoute,
 } from "@/src/hooks/queries";
 import { useTripTracking } from "@/src/hooks/useTripTracking";
+import { showAlert, showConfirm } from "@/src/lib/alert";
 import {
   TRIP_STATUS_META,
   formatDistanceKm,
@@ -34,20 +32,7 @@ import {
   formatTime,
   transportLabel,
 } from "@/src/lib/format";
-
-async function getCurrentLocation(): Promise<{ lat: number; lng: number }> {
-  if (Platform.OS === "web") {
-    throw new Error("Location isn't available in the web preview.");
-  }
-  const { status } = await Location.requestForegroundPermissionsAsync();
-  if (status !== "granted") {
-    throw new Error("Location permission is required to update a trip.");
-  }
-  const pos = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
-}
+import { getCurrentLocationOrNull, type LatLng } from "@/src/lib/location";
 
 function MetaItem({ label, value }: { label: string; value: string }) {
   const colors = useColors();
@@ -85,9 +70,24 @@ export default function TripDetailScreen() {
     tripId,
     status: trip.data?.status,
     onError: useCallback((message: string) => {
-      Alert.alert("Tracking", message);
+      showAlert("Tracking", message);
     }, []),
   });
+
+  // Pre-start schematic route: best-effort current position so a planned trip
+  // can show "you → destination" before any GPS points exist.
+  const isPlanned = trip.data?.status === "CREATED";
+  const [origin, setOrigin] = useState<LatLng | null>(null);
+  useEffect(() => {
+    if (!isPlanned) return;
+    let cancelled = false;
+    void getCurrentLocationOrNull().then((loc) => {
+      if (!cancelled && loc) setOrigin(loc);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPlanned]);
 
   // Playback (for completed trips).
   const points = route.data?.points ?? [];
@@ -126,11 +126,13 @@ export default function TripDetailScreen() {
   async function handleStart() {
     setBusy(true);
     try {
-      const loc = await getCurrentLocation();
-      await startTrip.mutateAsync(loc);
+      // Best-effort: starting must work even where GPS is unavailable (web
+      // preview, no fix yet) — the backend accepts null coordinates.
+      const loc = await getCurrentLocationOrNull();
+      await startTrip.mutateAsync(loc ?? { lat: null, lng: null });
       await Promise.all([trip.refetch(), route.refetch()]);
     } catch (err) {
-      Alert.alert(
+      showAlert(
         "Couldn't start trip",
         err instanceof ApiError || err instanceof Error
           ? err.message
@@ -142,19 +144,18 @@ export default function TripDetailScreen() {
   }
 
   function handleEnd() {
-    Alert.alert("End trip", "Mark this trip as completed?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "End trip",
-        style: "destructive",
-        onPress: async () => {
+    showConfirm("End trip", "Mark this trip as completed?", {
+      confirmText: "End trip",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
           setBusy(true);
           try {
-            const loc = await getCurrentLocation();
-            await endTrip.mutateAsync(loc);
+            const loc = await getCurrentLocationOrNull();
+            await endTrip.mutateAsync(loc ?? { lat: null, lng: null });
             await Promise.all([trip.refetch(), route.refetch()]);
           } catch (err) {
-            Alert.alert(
+            showAlert(
               "Couldn't end trip",
               err instanceof ApiError || err instanceof Error
                 ? err.message
@@ -163,9 +164,9 @@ export default function TripDetailScreen() {
           } finally {
             setBusy(false);
           }
-        },
+        })();
       },
-    ]);
+    });
   }
 
   if (trip.isLoading || !trip.data) {
@@ -220,7 +221,16 @@ export default function TripDetailScreen() {
           </View>
         ) : null}
 
-        <RouteMap route={routeData} playbackIndex={playbackIndex} />
+        <RouteMap
+          route={routeData}
+          playbackIndex={playbackIndex}
+          destination={
+            data.destination_lat != null && data.destination_lng != null
+              ? { lat: data.destination_lat, lng: data.destination_lng }
+              : null
+          }
+          origin={isPlanned ? origin : null}
+        />
 
         {isCompleted && points.length > 1 ? (
           <Card style={styles.playback}>

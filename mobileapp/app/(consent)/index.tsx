@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
@@ -9,6 +9,7 @@ import { ApiError } from "@/src/api/client";
 import { Button } from "@/src/components/ui/Button";
 import { Card } from "@/src/components/ui/Card";
 import { ConsentRow } from "@/src/components/ui/ConsentRow";
+import { showAlert } from "@/src/lib/alert";
 import { useAuth } from "@/src/store/auth-context";
 import { useConsent } from "@/src/store/consent-context";
 
@@ -32,7 +33,7 @@ export default function ConsentScreen() {
       await refresh();
       // The root gate routes into the app once consent is no longer required.
     } catch (err) {
-      Alert.alert(
+      showAlert(
         "Couldn't save consent",
         err instanceof ApiError ? err.message : "Please try again.",
       );

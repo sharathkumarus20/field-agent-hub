@@ -21,6 +21,15 @@ class TripLocation(BaseModel):
     lng: float = Field(ge=-180, le=180)
 
 
+class TripLocationOptional(BaseModel):
+    """Start/end position. Optional: agents may start a trip where GPS is
+    unavailable (e.g. the web preview or a device without a fix); the trip
+    still transitions and coordinates stay null."""
+
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
 class PingCreate(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)

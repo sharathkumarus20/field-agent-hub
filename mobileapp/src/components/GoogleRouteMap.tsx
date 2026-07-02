@@ -7,10 +7,19 @@ import { useColors } from "@/hooks/useColors";
 import { env } from "@/src/lib/env";
 import type { RouteResponse } from "@/src/types";
 
+interface MapLatLng {
+  lat: number;
+  lng: number;
+}
+
 interface GoogleRouteMapProps {
   route: RouteResponse | null;
   /** Index into route.points to highlight (trip playback). */
   playbackIndex?: number;
+  /** Trip destination — drawn as a pin so a planned trip shows where it's headed. */
+  destination?: MapLatLng | null;
+  /** Agent's current position (pre-start), start of the planned-route line. */
+  origin?: MapLatLng | null;
   height?: number;
 }
 
@@ -37,19 +46,28 @@ interface MapColors {
  * The API key is interpolated from env only — never hardcoded.
  */
 function buildHtml(
-  route: RouteResponse,
+  route: RouteResponse | null,
   apiKey: string,
   colors: MapColors,
   initialIndex: number,
+  destination: MapLatLng | null,
+  origin: MapLatLng | null,
 ): string {
-  const points = route.points.map((p) => ({ lat: p.lat, lng: p.lng }));
-  const segments = route.segments.map((seg) => ({
+  const points = (route?.points ?? []).map((p) => ({ lat: p.lat, lng: p.lng }));
+  const segments = (route?.segments ?? []).map((seg) => ({
     start: { lat: seg.start.lat, lng: seg.start.lng },
     end: { lat: seg.end.lat, lng: seg.end.lng },
     untracked: isUntracked(seg.type),
   }));
 
-  const payload = JSON.stringify({ points, segments, colors, initialIndex });
+  const payload = JSON.stringify({
+    points,
+    segments,
+    colors,
+    initialIndex,
+    destination,
+    origin,
+  });
   const scriptSrc = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
     apiKey,
   )}&callback=initRouteMap`;
@@ -136,10 +154,51 @@ function buildHtml(
           });
         }
 
-        if (DATA.points.length === 1) {
-          map.setCenter(DATA.points[0]);
+        // Origin (current position) marker — shown before any GPS points.
+        if (DATA.origin && DATA.points.length === 0) {
+          bounds.extend(DATA.origin);
+          new google.maps.Marker({
+            position: DATA.origin,
+            map: map,
+            icon: makeDot(DATA.colors.playback, 7),
+            zIndex: 2,
+          });
+        }
+
+        // Destination pin + dashed "planned route" leg from the latest known
+        // position (last GPS point, else the origin).
+        if (DATA.destination) {
+          bounds.extend(DATA.destination);
+          new google.maps.Marker({
+            position: DATA.destination,
+            map: map,
+            zIndex: 2,
+          });
+          var plannedFrom = DATA.points.length > 0
+            ? DATA.points[DATA.points.length - 1]
+            : DATA.origin;
+          if (plannedFrom) {
+            new google.maps.Polyline({
+              path: [plannedFrom, DATA.destination],
+              map: map,
+              strokeOpacity: 0,
+              icons: [{
+                icon: { path: google.maps.SymbolPath.CIRCLE, strokeOpacity: 1, strokeColor: DATA.colors.playback, fillColor: DATA.colors.playback, fillOpacity: 1, scale: 3 },
+                offset: '0',
+                repeat: '14px',
+              }],
+            });
+          }
+        }
+
+        var focusPoints = DATA.points.length
+          + (DATA.destination ? 1 : 0)
+          + (DATA.origin && DATA.points.length === 0 ? 1 : 0);
+        if (focusPoints === 1) {
+          var only = DATA.points[0] || DATA.destination || DATA.origin;
+          map.setCenter(only);
           map.setZoom(15);
-        } else if (DATA.points.length > 1) {
+        } else if (focusPoints > 1) {
           map.fitBounds(bounds, 48);
         }
 
@@ -199,10 +258,19 @@ function buildHtml(
  * Native platforms only: react-native-webview has no web build, so on the web
  * preview the placeholder map is used instead (see RouteMap / getMapProvider).
  */
-export function GoogleRouteMap({ route, playbackIndex, height = 280 }: GoogleRouteMapProps) {
+export function GoogleRouteMap({
+  route,
+  playbackIndex,
+  destination,
+  origin,
+  height = 280,
+}: GoogleRouteMapProps) {
   const colors = useColors();
   const webRef = useRef<WebView>(null);
   const readyRef = useRef(false);
+
+  const hasContent =
+    (route != null && route.points.length > 0) || destination != null || origin != null;
 
   const mapColors = useMemo<MapColors>(
     () => ({
@@ -218,13 +286,20 @@ export function GoogleRouteMap({ route, playbackIndex, height = 280 }: GoogleRou
 
   const html = useMemo(
     () =>
-      route
-        ? buildHtml(route, env.googleMapsApiKey, mapColors, playbackIndex ?? -1)
+      hasContent
+        ? buildHtml(
+            route,
+            env.googleMapsApiKey,
+            mapColors,
+            playbackIndex ?? -1,
+            destination ?? null,
+            origin ?? null,
+          )
         : null,
     // playbackIndex intentionally excluded: it is pushed via injectJavaScript so
     // the map is not rebuilt (and tiles not reloaded) on every playback step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [route, mapColors],
+    [route, mapColors, hasContent, destination, origin],
   );
 
   useEffect(() => {
@@ -239,7 +314,7 @@ export function GoogleRouteMap({ route, playbackIndex, height = 280 }: GoogleRou
     );
   }, [playbackIndex]);
 
-  if (!route || route.points.length === 0 || !html) {
+  if (!html) {
     return (
       <View
         style={[

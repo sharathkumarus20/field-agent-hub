@@ -24,7 +24,7 @@ from app.modules.trips.schemas import (
     ReverseGeocodeResult,
     RouteResponse,
     TripCreate,
-    TripLocation,
+    TripLocationOptional,
     TripRead,
 )
 from app.modules.users.models import FieldEmployee
@@ -56,7 +56,7 @@ def create_trip(
 @router.post("/trips/{trip_id}/start", response_model=TripRead)
 def start_trip(
     trip_id: str,
-    payload: TripLocation,
+    payload: TripLocationOptional,
     employee: FieldEmployee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ):
@@ -67,7 +67,7 @@ def start_trip(
 @router.post("/trips/{trip_id}/end", response_model=TripRead)
 def end_trip(
     trip_id: str,
-    payload: TripLocation,
+    payload: TripLocationOptional,
     employee: FieldEmployee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ):
