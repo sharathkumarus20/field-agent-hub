@@ -109,6 +109,25 @@ export default function TripDetailScreen() {
 
   // Playback (for completed trips).
   const points = route.data?.points ?? [];
+
+  // Live guidance route while ACTIVE: road route from the current position to
+  // the destination, redrawn as the agent moves. The origin is the freshest
+  // live fix, else the latest recorded GPS point; rounded to ~110m so the route
+  // only recomputes on meaningful movement (avoids per-ping API spam).
+  const guideAnchor = tracking.position ?? points[points.length - 1] ?? null;
+  const guideOrigin =
+    isActive && guideAnchor
+      ? {
+          lat: Math.round(guideAnchor.lat * 1000) / 1000,
+          lng: Math.round(guideAnchor.lng * 1000) / 1000,
+        }
+      : null;
+  const guidance = useDirections(
+    guideOrigin,
+    isActive ? destinationCoord : null,
+    travelMode,
+    isActive,
+  );
   const [playIndex, setPlayIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const playRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -209,6 +228,8 @@ export default function TripDetailScreen() {
   const livePosition = isActive ? tracking.position : null;
   // The actual road route to draw before the trip starts.
   const plannedRoute = isPlanned ? (directions.data?.points ?? null) : null;
+  // The live road route to the destination, drawn solid while active.
+  const guidanceRoute = isActive ? (guidance.data?.points ?? null) : null;
 
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
@@ -256,6 +277,7 @@ export default function TripDetailScreen() {
           active={isActive}
           livePosition={livePosition}
           plannedRoute={plannedRoute}
+          guidanceRoute={guidanceRoute}
         />
 
         {isPlanned && directions.data ? (

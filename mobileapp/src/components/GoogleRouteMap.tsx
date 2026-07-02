@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, {
   Marker,
   Polyline,
@@ -44,6 +44,13 @@ interface GoogleRouteMapProps {
    * absent, a straight line to the destination is used as a fallback.
    */
   plannedRoute?: MapLatLng[] | null;
+  /**
+   * The live road route (decoded Directions polyline) from the agent's current
+   * position to the destination, drawn as a SOLID guidance line while the trip
+   * is ACTIVE (Google-Maps navigation style). When absent, a straight line from
+   * the current position to the destination is used as a fallback.
+   */
+  guidanceRoute?: MapLatLng[] | null;
   height?: number;
 }
 
@@ -104,11 +111,16 @@ export function GoogleRouteMap({
   active,
   livePosition,
   plannedRoute,
+  guidanceRoute,
   height = 280,
 }: GoogleRouteMapProps) {
   const colors = useColors();
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
+  // While the trip is active the camera follows the current position. If the
+  // user pans the map by hand we pause that follow and surface a "Re-centre"
+  // button (Google-Maps style) until they tap it.
+  const [followPaused, setFollowPaused] = useState(false);
   // Custom markers must render their view once before we can freeze redraws.
   const [tracksView, setTracksView] = useState(true);
   useEffect(() => {
@@ -161,9 +173,27 @@ export function GoogleRouteMap({
     return null;
   }, [livePosition, playbackIndex, pointCoords]);
 
-  // Follow the current position while the trip is active, from whatever source
-  // is available (live fix or the latest polled route point).
-  const following = active === true && currentCoord != null;
+  // Live guidance line (solid) from the current position to the destination,
+  // shown only while the trip is ACTIVE. Uses the real road polyline when
+  // available, else a straight line from the current position to the pin.
+  const guidanceCoords = useMemo<RNLatLng[]>(() => {
+    if (active !== true) return [];
+    if (guidanceRoute && guidanceRoute.length > 1) return guidanceRoute.map(toCoord);
+    if (currentCoord && destination) return [currentCoord, toCoord(destination)];
+    return [];
+  }, [active, guidanceRoute, currentCoord, destination]);
+
+  // Whether the map is able to follow the current position (active trip with a
+  // known position). Actual following also requires the user not to have paused
+  // it by panning the map by hand.
+  const canFollow = active === true && currentCoord != null;
+  const following = canFollow && !followPaused;
+
+  // Reset the manual-pan pause whenever the trip stops being followable, so a
+  // stale "Re-centre" button never lingers on a completed/planned trip.
+  useEffect(() => {
+    if (!canFollow && followPaused) setFollowPaused(false);
+  }, [canFollow, followPaused]);
 
   // Coordinates the map should frame when not following the live position.
   const fitCoords = useMemo(() => {
@@ -185,9 +215,10 @@ export function GoogleRouteMap({
     .join("|");
 
   // Frame the whole planned/traveled route whenever it changes and we are not
-  // actively following a live position.
+  // in active-follow mode. While a trip is followable we never auto-fit — the
+  // camera either follows the current position or stays where the user panned.
   useEffect(() => {
-    if (!ready || following) return;
+    if (!ready || canFollow) return;
     if (fitCoords.length >= 2) {
       mapRef.current?.fitToCoordinates(fitCoords, {
         edgePadding: { top: 64, right: 64, bottom: 64, left: 64 },
@@ -196,7 +227,7 @@ export function GoogleRouteMap({
     } else if (fitCoords.length === 1) {
       mapRef.current?.animateCamera({ center: fitCoords[0], zoom: 15 });
     }
-  }, [ready, following, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, canFollow, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Follow the live position (navigation style) while tracking is active.
   const liveLat = following ? currentCoord?.latitude : undefined;
@@ -230,19 +261,34 @@ export function GoogleRouteMap({
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion ?? FALLBACK_REGION}
         onMapReady={() => setReady(true)}
+        onPanDrag={() => {
+          // A hand-pan pauses camera follow (Google-Maps style). Only relevant
+          // while a trip is followable.
+          if (canFollow) setFollowPaused(true);
+        }}
         showsUserLocation={false}
         showsMyLocationButton={false}
         toolbarEnabled={false}
         loadingEnabled
         loadingBackgroundColor={colors.muted}
       >
-        {/* Planned route to the destination (dashed). */}
+        {/* Planned route to the destination (dashed) — before the trip starts. */}
         {plannedCoords.length >= 2 ? (
           <Polyline
             coordinates={plannedCoords}
             strokeColor={colors.primary}
             strokeWidth={4}
             lineDashPattern={[2, 10]}
+          />
+        ) : null}
+
+        {/* Live guidance route to the destination (solid) — while active. */}
+        {guidanceCoords.length >= 2 ? (
+          <Polyline
+            coordinates={guidanceCoords}
+            strokeColor={colors.primary}
+            strokeWidth={6}
+            zIndex={2}
           />
         ) : null}
 
@@ -331,6 +377,32 @@ export function GoogleRouteMap({
           {following ? "Live" : "Map"}
         </Text>
       </View>
+
+      {/* Re-centre button — shown when the user has panned away from the live
+          position during an active trip (Google-Maps style). */}
+      {canFollow && followPaused ? (
+        <Pressable
+          onPress={() => {
+            setFollowPaused(false);
+            if (currentCoord) {
+              mapRef.current?.animateCamera(
+                { center: currentCoord, zoom: 16 },
+                { duration: 500 },
+              );
+            }
+          }}
+          style={[
+            styles.recenterBtn,
+            { backgroundColor: colors.primary },
+          ]}
+          hitSlop={8}
+        >
+          <Feather name="navigation" size={14} color={colors.primaryForeground} />
+          <Text style={[styles.recenterText, { color: colors.primaryForeground }]}>
+            Re-centre
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -360,4 +432,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   providerText: { fontFamily: "Inter_500Medium", fontSize: 11 },
+  recenterBtn: {
+    position: "absolute",
+    bottom: 14,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  recenterText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
 });

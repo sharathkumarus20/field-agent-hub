@@ -30,6 +30,11 @@ interface RouteMapProps {
   livePosition?: MapLatLng | null;
   /** Actual road route (decoded Directions polyline) to the destination. */
   plannedRoute?: MapLatLng[] | null;
+  /**
+   * Live road route (decoded Directions polyline) from the current position to
+   * the destination, drawn as a solid guidance line while the trip is ACTIVE.
+   */
+  guidanceRoute?: MapLatLng[] | null;
   height?: number;
 }
 
@@ -55,6 +60,7 @@ export function RouteMap({
   active,
   livePosition,
   plannedRoute,
+  guidanceRoute,
   height = 280,
 }: RouteMapProps) {
   if (Platform.OS !== "web") {
@@ -67,6 +73,7 @@ export function RouteMap({
         active={active}
         livePosition={livePosition}
         plannedRoute={plannedRoute}
+        guidanceRoute={guidanceRoute}
         height={height}
       />
     );

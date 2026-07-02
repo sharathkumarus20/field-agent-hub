@@ -21,6 +21,7 @@ interface GoogleRouteMapProps {
   active?: boolean;
   livePosition?: MapLatLng | null;
   plannedRoute?: MapLatLng[] | null;
+  guidanceRoute?: MapLatLng[] | null;
   height?: number;
 }
 
