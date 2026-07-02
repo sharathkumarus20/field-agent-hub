@@ -24,6 +24,10 @@ export default function ConsentScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const intervalDays = status?.interval_days ?? 30;
+  const reminderText =
+    intervalDays <= 0
+      ? "We'll ask again each time you sign in."
+      : `We'll ask again every ${intervalDays} days.`;
 
   async function handleSubmit() {
     if (!dpdp || !sim) return;
@@ -60,8 +64,8 @@ export default function ConsentScreen() {
           </Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
             {employee?.name ? `Hi ${employee.name.split(" ")[0]}, before` : "Before"}{" "}
-            you start tracking trips, please review and accept the following.
-            We'll ask again every {intervalDays} days.
+            you start tracking trips, please review and accept the following.{" "}
+            {reminderText}
           </Text>
         </View>
 

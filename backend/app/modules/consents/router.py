@@ -5,7 +5,12 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.deps import get_current_admin, get_current_employee
+from app.deps import (
+    EmployeeSession,
+    get_current_admin,
+    get_current_employee,
+    get_current_employee_session,
+)
 from app.modules.auth.models import Admin
 from app.modules.consents import service
 from app.modules.consents.schemas import (
@@ -38,10 +43,12 @@ def update_config(
 
 @router.get("/consents/status", response_model=ConsentStatus)
 def consent_status(
-    employee: FieldEmployee = Depends(get_current_employee),
+    session: EmployeeSession = Depends(get_current_employee_session),
     db: Session = Depends(get_db),
 ):
-    return service.get_consent_status(db, employee.id)
+    return service.get_consent_status(
+        db, session.employee.id, session_started_at=session.issued_at
+    )
 
 
 @router.post(

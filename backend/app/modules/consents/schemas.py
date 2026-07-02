@@ -16,7 +16,9 @@ class ConfigurationRead(BaseModel):
 
 
 class ConfigurationUpdate(BaseModel):
-    consent_interval_days: int = Field(ge=1, le=3650)
+    # 0 is a sentinel meaning "re-prompt on every login" (no time window);
+    # 1..3650 is a fixed number of days between re-consent prompts.
+    consent_interval_days: int = Field(ge=0, le=3650)
 
 
 class ConsentStatus(BaseModel):

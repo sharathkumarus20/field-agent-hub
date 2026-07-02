@@ -89,8 +89,12 @@ export default function ProfileScreen() {
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <InfoRow
           icon="shield"
-          label="Consent renews every"
-          value={`${consentStatus?.interval_days ?? 30} days`}
+          label="Consent renews"
+          value={
+            (consentStatus?.interval_days ?? 30) <= 0
+              ? "Every login"
+              : `Every ${consentStatus?.interval_days ?? 30} days`
+          }
         />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <InfoRow

@@ -46,11 +46,21 @@ def _latest_granted(
     )
 
 
-def get_consent_status(db: Session, employee_id: str) -> dict:
+def get_consent_status(
+    db: Session,
+    employee_id: str,
+    session_started_at: dt.datetime | None = None,
+) -> dict:
     cfg = get_configuration(db)
     interval = cfg.consent_interval_days
     now = utcnow()
-    cutoff = now - dt.timedelta(days=interval)
+    if interval <= 0:
+        # "Every login" mode: consent must have been granted during the current
+        # login session, i.e. at/after the access token was issued. Falls back
+        # to `now` (always re-prompt) if the session start is unknown.
+        cutoff = session_started_at or now
+    else:
+        cutoff = now - dt.timedelta(days=interval)
 
     types_needed: list[str] = []
     granted_at: dict[ConsentType, dt.datetime | None] = {}

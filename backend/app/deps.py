@@ -1,6 +1,7 @@
 """Shared FastAPI dependencies for authentication and authorization."""
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 
 import jwt
@@ -62,6 +63,37 @@ def get_current_employee(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Employee not found"
         )
     return employee
+
+
+@dataclass
+class EmployeeSession:
+    """An authenticated employee plus when their access token was issued."""
+
+    employee: FieldEmployee
+    issued_at: dt.datetime | None
+
+
+def get_current_employee_session(
+    creds: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> EmployeeSession:
+    payload = _decode(creds)
+    if payload.get("type") != TOKEN_TYPE_EMPLOYEE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Employee access required"
+        )
+    employee = db.get(FieldEmployee, payload.get("sub"))
+    if employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Employee not found"
+        )
+    iat = payload.get("iat")
+    issued_at = (
+        dt.datetime.fromtimestamp(iat, tz=dt.timezone.utc)
+        if isinstance(iat, (int, float))
+        else None
+    )
+    return EmployeeSession(employee=employee, issued_at=issued_at)
 
 
 @dataclass

@@ -25,7 +25,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     { title: "Employees", href: "/employees", icon: Users },
     { title: "Branches", href: "/branches", icon: Building2 },
     { title: "Admins", href: "/admins/new", icon: UserPlus },
-    { title: "Settings", href: "/config", icon: Settings },
+    { title: "Configurations", href: "/config", icon: Settings },
   ];
 
   return (

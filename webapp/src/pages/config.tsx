@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ShieldCheck } from "lucide-react";
 
 const PRESETS = [
+  { value: "0", label: "Every time login" },
   { value: "1", label: "Daily" },
   { value: "7", label: "Every 7 days" },
   { value: "30", label: "Every 30 days" },
@@ -43,7 +44,9 @@ export default function Config() {
     e.preventDefault();
     const raw = preset === "custom" ? customDays : preset;
     const days = parseInt(raw, 10);
-    if (isNaN(days) || days < 1) {
+    // Presets (incl. the "0" = every-login sentinel) are always valid; only a
+    // custom interval must be a positive number of days.
+    if (isNaN(days) || (preset === "custom" && days < 1)) {
       toast({ title: "Invalid value", description: "Enter a custom interval of at least 1 day", variant: "destructive" });
       return;
     }
@@ -59,7 +62,7 @@ export default function Config() {
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-2xl">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">Platform Settings</h2>
+        <h2 className="text-2xl font-bold tracking-tight">Platform Configurations</h2>
         <p className="text-muted-foreground">Manage global configuration for the field agent app.</p>
       </div>
 
@@ -114,7 +117,9 @@ export default function Config() {
                 )}
 
                 <p className="text-xs text-muted-foreground">
-                  Agents will be blocked from starting trips until they re-consent after this period.
+                  {preset === "0"
+                    ? "Agents must re-acknowledge consent every time they log in on their phone before they can start trips."
+                    : "Agents will be blocked from starting trips until they re-consent after this period."}
                 </p>
               </div>
             )}
