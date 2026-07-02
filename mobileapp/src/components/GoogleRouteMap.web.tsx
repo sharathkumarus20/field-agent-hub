@@ -6,7 +6,7 @@
 // RouteMap always renders the SVG placeholder on web, so this is never mounted —
 // it exists only to shadow the native module during web bundling.
 
-import type { RouteResponse } from "@/src/types";
+import type { DirectionStep, RouteResponse } from "@/src/types";
 
 interface MapLatLng {
   lat: number;
@@ -22,6 +22,7 @@ interface GoogleRouteMapProps {
   livePosition?: MapLatLng | null;
   plannedRoute?: MapLatLng[] | null;
   guidanceRoute?: MapLatLng[] | null;
+  guidanceSteps?: DirectionStep[] | null;
   height?: number;
 }
 

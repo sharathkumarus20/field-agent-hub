@@ -10,7 +10,7 @@ import MapView, {
 } from "react-native-maps";
 
 import { useColors } from "@/hooks/useColors";
-import type { RouteResponse } from "@/src/types";
+import type { DirectionStep, RouteResponse } from "@/src/types";
 
 interface MapLatLng {
   lat: number;
@@ -40,7 +40,7 @@ interface GoogleRouteMapProps {
   livePosition?: MapLatLng | null;
   /**
    * The actual road route (decoded Directions polyline) from the agent to the
-   * destination, drawn as a dashed planned line before the trip starts. When
+   * destination, drawn as a solid planned line before the trip starts. When
    * absent, a straight line to the destination is used as a fallback.
    */
   plannedRoute?: MapLatLng[] | null;
@@ -51,6 +51,13 @@ interface GoogleRouteMapProps {
    * the current position to the destination is used as a fallback.
    */
   guidanceRoute?: MapLatLng[] | null;
+  /**
+   * Per-step turn maneuvers for the live guidance route (from the Directions
+   * proxy). Drives the turn-by-turn banner shown while ACTIVE, announcing the
+   * upcoming turn (left / right / slight left / slight right) as the agent
+   * nears each crossing so they aren't confused.
+   */
+  guidanceSteps?: DirectionStep[] | null;
   height?: number;
 }
 
@@ -101,7 +108,42 @@ function lookAhead(from: RNLatLng, coords: RNLatLng[]): RNLatLng | null {
 }
 
 // Google-Maps-navigation zoom: close enough to read the road while moving.
-const NAV_ZOOM = 17.5;
+// Higher = more zoomed in (a tighter, easier-to-follow driver's view).
+const NAV_ZOOM = 18;
+
+// Feather icon for a Google Directions maneuver string ("turn-slight-left",
+// "roundabout-right", "uturn-left", …). Empty/unknown → continue straight.
+function maneuverIcon(m: string): keyof typeof Feather.glyphMap {
+  if (m.includes("uturn")) return "rotate-ccw";
+  if (m.includes("roundabout") || m.includes("rotary")) return "rotate-cw";
+  if (m.includes("arrive")) return "map-pin";
+  const slight = m.includes("slight");
+  if (m.includes("left")) return slight ? "arrow-up-left" : "corner-up-left";
+  if (m.includes("right")) return slight ? "arrow-up-right" : "corner-up-right";
+  return "arrow-up"; // straight / merge / ramp / depart / continue
+}
+
+// Short human label for a maneuver, used when Google gives no instruction text.
+function maneuverLabel(m: string): string {
+  if (m.includes("uturn")) return "Make a U-turn";
+  if (m.includes("arrive")) return "Arrive at destination";
+  if (m.includes("roundabout") || m.includes("rotary")) return "Enter the roundabout";
+  const slight = m.includes("slight");
+  const sharp = m.includes("sharp");
+  if (m.includes("left")) {
+    return slight ? "Slight left" : sharp ? "Sharp left" : "Turn left";
+  }
+  if (m.includes("right")) {
+    return slight ? "Slight right" : sharp ? "Sharp right" : "Turn right";
+  }
+  return "Continue straight";
+}
+
+// Distance-to-turn, rounded Google-Maps style (nearest 10 m, or km past 1 km).
+function formatTurnDistance(meters: number): string {
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)} km`;
+  return `${Math.max(0, Math.round(meters / 10) * 10)} m`;
+}
 
 // A region that frames every supplied coordinate with a little padding.
 function regionFor(coords: RNLatLng[]): Region | null {
@@ -153,6 +195,7 @@ export function GoogleRouteMap({
   livePosition,
   plannedRoute,
   guidanceRoute,
+  guidanceSteps,
   height = 280,
 }: GoogleRouteMapProps) {
   const colors = useColors();
@@ -242,6 +285,36 @@ export function GoogleRouteMap({
     return null;
   }, [active, currentCoord, guidanceCoords, destination]);
 
+  // Upcoming turn (turn-by-turn banner) while ACTIVE. The guidance route is
+  // re-fetched from ~the current position, so its first step is the leg the
+  // agent is on and that step's end is the next crossing; the following step
+  // describes the maneuver there. With one step left it's the final approach.
+  // Distance-to-turn is measured live from the current position so it counts
+  // down smoothly as the agent nears the crossing.
+  const nextManeuver = useMemo(() => {
+    if (active !== true || !currentCoord) return null;
+    const steps = guidanceSteps ?? [];
+    if (steps.length === 0) return null;
+
+    if (steps.length >= 2) {
+      const turnPoint = { latitude: steps[0].end_lat, longitude: steps[0].end_lng };
+      const next = steps[1];
+      return {
+        maneuver: next.maneuver || "straight",
+        instruction: next.instruction || maneuverLabel(next.maneuver),
+        distanceMeters: metersBetween(currentCoord, turnPoint),
+      };
+    }
+
+    const only = steps[0];
+    const dest = { latitude: only.end_lat, longitude: only.end_lng };
+    return {
+      maneuver: "arrive",
+      instruction: only.instruction || "Arrive at destination",
+      distanceMeters: metersBetween(currentCoord, dest),
+    };
+  }, [active, currentCoord, guidanceSteps]);
+
   // The current-position marker shows a directional arrow while actively
   // navigating (known heading); otherwise a plain dot. Briefly re-enable marker
   // view tracking whenever this representation flips so it re-renders on Android.
@@ -309,6 +382,7 @@ export function GoogleRouteMap({
     const camera: Parameters<MapView["animateCamera"]>[0] = {
       center: { latitude: liveLat, longitude: liveLng },
       zoom: NAV_ZOOM,
+      pitch: 0, // Flat top-down (bird's-eye) view while navigating.
     };
     if (liveHeading != null) camera.heading = liveHeading;
     mapRef.current?.animateCamera(camera, { duration: 700 });
@@ -346,13 +420,13 @@ export function GoogleRouteMap({
         loadingEnabled
         loadingBackgroundColor={colors.muted}
       >
-        {/* Planned route to the destination (dashed) — before the trip starts. */}
+        {/* Planned route to the destination (solid) — before the trip starts.
+            Drawn solid (like the active guidance line) so the way ahead is clear. */}
         {plannedCoords.length >= 2 ? (
           <Polyline
             coordinates={plannedCoords}
             strokeColor={colors.primary}
-            strokeWidth={4}
-            lineDashPattern={[2, 10]}
+            strokeWidth={6}
           />
         ) : null}
 
@@ -460,18 +534,47 @@ export function GoogleRouteMap({
         ) : null}
       </MapView>
 
-      <View
-        style={[
-          styles.providerTag,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        pointerEvents="none"
-      >
-        <Feather name="map" size={12} color={colors.mutedForeground} />
-        <Text style={[styles.providerText, { color: colors.mutedForeground }]}>
-          {following ? "Live" : "Map"}
-        </Text>
-      </View>
+      {/* Turn-by-turn banner — the upcoming maneuver (left / right / slight
+          left / slight right / straight) with a live distance-to-turn, shown
+          while actively navigating so the agent isn't confused at a crossing. */}
+      {nextManeuver ? (
+        <View
+          style={[styles.maneuverBanner, { backgroundColor: colors.primary }]}
+          pointerEvents="none"
+        >
+          <Feather
+            name={maneuverIcon(nextManeuver.maneuver)}
+            size={26}
+            color={colors.primaryForeground}
+          />
+          <View style={styles.maneuverText}>
+            <Text style={[styles.maneuverDistance, { color: colors.primaryForeground }]}>
+              {formatTurnDistance(nextManeuver.distanceMeters)}
+            </Text>
+            <Text
+              style={[styles.maneuverInstruction, { color: colors.primaryForeground }]}
+              numberOfLines={2}
+            >
+              {nextManeuver.instruction}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {nextManeuver ? null : (
+        <View
+          style={[
+            styles.providerTag,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          pointerEvents="none"
+        >
+          <Feather name="map" size={12} color={colors.mutedForeground} />
+          <Text style={[styles.providerText, { color: colors.mutedForeground }]}>
+            {following ? "Live" : "Map"}
+          </Text>
+        </View>
+      )}
 
       {/* Re-centre button — shown when the user has panned away from the live
           position during an active trip (Google-Maps style). */}
@@ -483,6 +586,7 @@ export function GoogleRouteMap({
               const camera: Parameters<MapView["animateCamera"]>[0] = {
                 center: currentCoord,
                 zoom: NAV_ZOOM,
+                pitch: 0,
               };
               if (headingDeg != null) camera.heading = headingDeg;
               mapRef.current?.animateCamera(camera, { duration: 500 });
@@ -543,6 +647,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   providerText: { fontFamily: "Inter_500Medium", fontSize: 11 },
+  maneuverBanner: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  maneuverText: { flex: 1 },
+  maneuverDistance: { fontFamily: "Inter_700Bold", fontSize: 18 },
+  maneuverInstruction: { fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 17 },
   recenterBtn: {
     position: "absolute",
     bottom: 14,

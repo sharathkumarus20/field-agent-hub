@@ -239,6 +239,8 @@ export default function TripDetailScreen() {
   const plannedRoute = isPlanned ? (directions.data?.points ?? null) : null;
   // The live road route to the destination, drawn solid while active.
   const guidanceRoute = isActive ? (guidance.data?.points ?? null) : null;
+  // Per-step turn maneuvers for the live turn-by-turn banner while active.
+  const guidanceSteps = isActive ? (guidance.data?.steps ?? null) : null;
 
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
@@ -287,6 +289,7 @@ export default function TripDetailScreen() {
           livePosition={livePosition}
           plannedRoute={plannedRoute}
           guidanceRoute={guidanceRoute}
+          guidanceSteps={guidanceSteps}
         />
 
         {isPlanned && directions.data ? (

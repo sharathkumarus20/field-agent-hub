@@ -96,6 +96,19 @@ class DirectionsPoint(BaseModel):
     lng: float
 
 
+class DirectionsStep(BaseModel):
+    # A single road step with its turn maneuver (turn-left / turn-slight-right /
+    # roundabout-left / …). Empty maneuver means continue straight.
+    maneuver: str = ""
+    instruction: str = ""
+    distance_text: str = ""
+    distance_meters: int = 0
+    start_lat: float
+    start_lng: float
+    end_lat: float
+    end_lng: float
+
+
 class DirectionsResult(BaseModel):
     # Decoded overview polyline (the actual road route) plus distance/ETA.
     points: list[DirectionsPoint]
@@ -104,6 +117,7 @@ class DirectionsResult(BaseModel):
     duration_text: str
     duration_seconds: int
     mode: str = "driving"
+    steps: list[DirectionsStep] = []
 
 
 class ReverseGeocodeResult(BaseModel):

@@ -12,6 +12,7 @@ client, so request handling is never blocked for long.
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 import urllib.request
 
@@ -63,6 +64,16 @@ def _decode_polyline(encoded: str) -> list[dict]:
     except (IndexError, ValueError):
         return points
     return points
+
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html(text: str) -> str:
+    """Turn Google's HTML turn instructions into plain text (never raises)."""
+    cleaned = _HTML_TAG_RE.sub(" ", text or "")
+    cleaned = cleaned.replace("&nbsp;", " ").replace("&amp;", "&")
+    return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def _get_json(url: str, params: dict) -> dict | None:
@@ -278,6 +289,34 @@ class PlacesClient:
         leg = legs[0] if legs else {}
         distance = leg.get("distance") or {}
         duration = leg.get("duration") or {}
+
+        # Per-step maneuvers (turn-left / turn-slight-right / …) so the client
+        # can show turn-by-turn guidance as the agent nears each crossing.
+        steps_out: list[dict] = []
+        for step in leg.get("steps") or []:
+            start = step.get("start_location") or {}
+            end = step.get("end_location") or {}
+            if (
+                start.get("lat") is None
+                or start.get("lng") is None
+                or end.get("lat") is None
+                or end.get("lng") is None
+            ):
+                continue
+            step_dist = step.get("distance") or {}
+            steps_out.append(
+                {
+                    "maneuver": step.get("maneuver") or "",
+                    "instruction": _strip_html(step.get("html_instructions") or ""),
+                    "distance_text": step_dist.get("text") or "",
+                    "distance_meters": int(step_dist.get("value") or 0),
+                    "start_lat": float(start["lat"]),
+                    "start_lng": float(start["lng"]),
+                    "end_lat": float(end["lat"]),
+                    "end_lng": float(end["lng"]),
+                }
+            )
+
         return {
             "points": points,
             "distance_text": distance.get("text") or "",
@@ -285,6 +324,7 @@ class PlacesClient:
             "duration_text": duration.get("text") or "",
             "duration_seconds": int(duration.get("value") or 0),
             "mode": travel_mode,
+            "steps": steps_out,
         }
 
     def reverse_geocode(self, lat: float, lng: float) -> str | None:

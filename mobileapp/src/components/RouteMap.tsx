@@ -6,7 +6,7 @@ import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 import { useColors } from "@/hooks/useColors";
 import { GoogleRouteMap } from "@/src/components/GoogleRouteMap";
 import { makeProjector } from "@/src/lib/maps";
-import type { RouteResponse } from "@/src/types";
+import type { DirectionStep, RouteResponse } from "@/src/types";
 
 export interface MapLatLng {
   lat: number;
@@ -20,7 +20,7 @@ interface RouteMapProps {
   /** Trip destination — drawn as a pin so a planned trip shows where it's headed. */
   destination?: MapLatLng | null;
   /**
-   * Agent's current position (pre-start). With a destination, a dashed
+   * Agent's current position (pre-start). With a destination, a solid
    * "planned route" line is drawn between the two.
    */
   origin?: MapLatLng | null;
@@ -35,6 +35,8 @@ interface RouteMapProps {
    * the destination, drawn as a solid guidance line while the trip is ACTIVE.
    */
   guidanceRoute?: MapLatLng[] | null;
+  /** Per-step turn maneuvers for the live guidance route (turn-by-turn banner). */
+  guidanceSteps?: DirectionStep[] | null;
   height?: number;
 }
 
@@ -61,6 +63,7 @@ export function RouteMap({
   livePosition,
   plannedRoute,
   guidanceRoute,
+  guidanceSteps,
   height = 280,
 }: RouteMapProps) {
   if (Platform.OS !== "web") {
@@ -74,6 +77,7 @@ export function RouteMap({
         livePosition={livePosition}
         plannedRoute={plannedRoute}
         guidanceRoute={guidanceRoute}
+        guidanceSteps={guidanceSteps}
         height={height}
       />
     );
@@ -96,7 +100,7 @@ export function RouteMap({
  * Draws the trip route with react-native-svg (no map SDK / API key required).
  * Tracked legs are solid; untracked legs (GPS gaps) are dashed and amber so
  * they are clearly distinguishable. Before any GPS points exist, the
- * destination pin (and, when known, the origin with a dashed planned line)
+ * destination pin (and, when known, the origin with a solid planned line)
  * gives the trip a visible schematic route.
  */
 function PlaceholderRouteMap({
@@ -140,9 +144,9 @@ function PlaceholderRouteMap({
     const dest = destination ? toCanvas(destination) : null;
     const orig = origin ? toCanvas(origin) : null;
 
-    // Planned leg: the dashed "where you're headed" line, shown only before the
+    // Planned leg: the solid "where you're headed" line, shown only before the
     // trip starts (planned mode, signalled by `origin`). Active and completed
-    // trips show the solid traveled route instead of this dashed line.
+    // trips show the solid traveled route instead of this planned line.
     const planned = dest && orig ? { from: orig, to: dest } : null;
 
     return { pts, segments, dest, orig, planned };
@@ -198,7 +202,8 @@ function PlaceholderRouteMap({
           </React.Fragment>
         ))}
 
-        {/* Planned (not yet travelled) leg to the destination. */}
+        {/* Planned (not yet travelled) leg to the destination — solid, so the
+            way ahead reads clearly (matches the active guidance line). */}
         {geometry?.planned ? (
           <Line
             x1={geometry.planned.from.x}
@@ -206,8 +211,7 @@ function PlaceholderRouteMap({
             x2={geometry.planned.to.x}
             y2={geometry.planned.to.y}
             stroke={colors.primary}
-            strokeWidth={5}
-            strokeDasharray="4 18"
+            strokeWidth={6}
             strokeLinecap="round"
             opacity={0.9}
           />

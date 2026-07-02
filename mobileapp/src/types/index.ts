@@ -111,6 +111,19 @@ export interface DirectionsPoint {
   lng: number;
 }
 
+export interface DirectionStep {
+  // Turn maneuver for a single road step (turn-left / turn-slight-right /
+  // roundabout-left / …). Empty maneuver means continue straight.
+  maneuver: string;
+  instruction: string;
+  distance_text: string;
+  distance_meters: number;
+  start_lat: number;
+  start_lng: number;
+  end_lat: number;
+  end_lng: number;
+}
+
 export interface DirectionsResult {
   // Decoded overview polyline (the actual road route) plus distance/ETA.
   points: DirectionsPoint[];
@@ -119,6 +132,7 @@ export interface DirectionsResult {
   duration_text: string;
   duration_seconds: number;
   mode: TravelMode;
+  steps: DirectionStep[];
 }
 
 export interface ReverseGeocodeResult {
