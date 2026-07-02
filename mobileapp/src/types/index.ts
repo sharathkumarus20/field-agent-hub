@@ -165,3 +165,43 @@ export interface RouteResponse {
   tracked_distance_km: number;
   untracked_distance_km: number;
 }
+
+// ---- Analytics (per-employee / self) ----
+
+export interface CountItem {
+  label: string;
+  count: number;
+}
+
+export interface DailyCount {
+  date: string; // YYYY-MM-DD (UTC)
+  count: number;
+}
+
+export interface DistanceStat {
+  total_km: number;
+  tracked_km: number;
+  untracked_km: number;
+}
+
+export interface EmployeeAnalyticsTotals {
+  total_trips: number;
+  trips_created: number;
+  trips_active: number;
+  trips_completed: number;
+  trips_cancelled: number;
+  completed_today: number;
+  completed_this_week: number;
+  completed_this_month: number;
+  total_pings: number;
+  avg_trip_duration_minutes: number;
+  longest_trip_km: number;
+}
+
+export interface EmployeeAnalyticsResponse {
+  totals: EmployeeAnalyticsTotals;
+  distance: DistanceStat;
+  trips_by_status: CountItem[];
+  trips_by_transport: CountItem[];
+  completed_last_7_days: DailyCount[];
+}

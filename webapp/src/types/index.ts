@@ -118,6 +118,70 @@ export interface Configuration {
   updated_at: string | null;
 }
 
+// ---- Analytics ----
+
+export interface CountItem {
+  label: string;
+  count: number;
+}
+
+export interface DailyCount {
+  date: string; // YYYY-MM-DD (UTC)
+  count: number;
+}
+
+export interface DistanceStat {
+  total_km: number;
+  tracked_km: number;
+  untracked_km: number;
+}
+
+export interface BranchTripStat {
+  branch_id: string;
+  branch_name: string;
+  employee_count: number;
+  total_trips: number;
+  active_trips: number;
+  completed_trips: number;
+}
+
+export interface EmployeeTripStat {
+  employee_id: string;
+  employee_name: string;
+  branch_name: string | null;
+  total_trips: number;
+  active_trips: number;
+  completed_trips: number;
+}
+
+export interface AdminAnalyticsTotals {
+  total_employees: number;
+  active_employees: number;
+  inactive_employees: number;
+  total_branches: number;
+  total_trips: number;
+  trips_created: number;
+  trips_active: number;
+  trips_completed: number;
+  trips_cancelled: number;
+  completed_today: number;
+  completed_this_week: number;
+  completed_this_month: number;
+  total_pings: number;
+  avg_trips_per_employee: number;
+  avg_trip_duration_minutes: number;
+}
+
+export interface AdminAnalyticsResponse {
+  totals: AdminAnalyticsTotals;
+  distance: DistanceStat;
+  trips_by_status: CountItem[];
+  trips_by_transport: CountItem[];
+  trips_by_branch: BranchTripStat[];
+  top_employees: EmployeeTripStat[];
+  completed_last_7_days: DailyCount[];
+}
+
 // ---- Request payloads ----
 
 export interface AdminSignupInput {

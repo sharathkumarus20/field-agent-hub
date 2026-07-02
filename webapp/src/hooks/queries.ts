@@ -21,8 +21,10 @@ import {
 } from "@/api/trips.api";
 import { getAdminCount } from "@/api/auth.api";
 import { getDashboardSummary, getMovements } from "@/api/dashboard.api";
+import { getAdminAnalytics } from "@/api/analytics.api";
 import { getConfiguration, updateConfiguration } from "@/api/consents.api";
 import type {
+  AdminAnalyticsResponse,
   Branch,
   Configuration,
   DashboardSummaryResponse,
@@ -42,6 +44,7 @@ export const queryKeys = {
   tripRoute: (id: string) => ["trips", "route", id] as const,
   dashboardSummary: ["dashboard", "summary"] as const,
   movements: (limit: number) => ["dashboard", "movements", limit] as const,
+  analytics: ["analytics", "overview"] as const,
   config: ["config"] as const,
   adminCount: ["admins", "count"] as const,
 };
@@ -162,6 +165,14 @@ export function useMovements(
     queryKey: queryKeys.movements(limit),
     queryFn: () => getMovements(limit),
     ...options,
+  });
+}
+
+// ---- Analytics ----
+export function useAdminAnalytics() {
+  return useQuery<AdminAnalyticsResponse>({
+    queryKey: queryKeys.analytics,
+    queryFn: () => getAdminAnalytics(),
   });
 }
 

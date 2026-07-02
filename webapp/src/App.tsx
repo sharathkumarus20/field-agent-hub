@@ -11,6 +11,7 @@ import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
 import Signup from "@/pages/signup";
 import Dashboard from "@/pages/dashboard";
+import Analytics from "@/pages/analytics";
 import Employees from "@/pages/employees";
 import EmployeeDetail from "@/pages/employee-detail";
 import Branches from "@/pages/branches";
@@ -48,6 +49,7 @@ function Router() {
             <Switch>
               <Route path="/" component={Dashboard} />
               <Route path="/dashboard" component={Dashboard} />
+              <Route path="/analytics" component={Analytics} />
               <Route path="/employees" component={Employees} />
               <Route path="/employees/:id" component={EmployeeDetail} />
               <Route path="/branches" component={Branches} />

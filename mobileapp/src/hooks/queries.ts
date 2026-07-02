@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
+import { getMyAnalytics } from "@/src/api/analytics.api";
 import { autocompletePlaces, getDirections } from "@/src/api/places.api";
 import {
   createTrip,
@@ -26,6 +27,14 @@ export const tripKeys = {
 
 export function useMyTrips() {
   return useQuery({ queryKey: tripKeys.list(), queryFn: listMyTrips });
+}
+
+export const analyticsKeys = {
+  me: ["analytics", "me"] as const,
+};
+
+export function useMyAnalytics() {
+  return useQuery({ queryKey: analyticsKeys.me, queryFn: getMyAnalytics });
 }
 
 export function useTrip(id: string, options?: { refetchInterval?: number }) {
