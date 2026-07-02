@@ -14,7 +14,7 @@ import {
   SidebarProvider
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { LayoutDashboard, Users, Building2, Map, Settings, LogOut, UserPlus } from "lucide-react";
+import { LayoutDashboard, Users, Building2, Map, Settings, FileText, LogOut, UserPlus } from "lucide-react";
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const { admin, logout } = useAuth();
@@ -26,6 +26,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     { title: "Branches", href: "/branches", icon: Building2 },
     { title: "Admins", href: "/admins/new", icon: UserPlus },
     { title: "Configurations", href: "/config", icon: Settings },
+    { title: "Settings", href: "/settings", icon: FileText },
   ];
 
   return (

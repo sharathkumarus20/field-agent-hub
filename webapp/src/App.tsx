@@ -17,6 +17,7 @@ import Branches from "@/pages/branches";
 import BranchDetail from "@/pages/branch-detail";
 import TripDetail from "@/pages/trip-detail";
 import Config from "@/pages/config";
+import Settings from "@/pages/settings";
 import CreateAdmin from "@/pages/create-admin";
 import AppShell from "@/components/layout/AppShell";
 
@@ -52,6 +53,7 @@ function Router() {
               <Route path="/branches/:id" component={BranchDetail} />
               <Route path="/trips/:id" component={TripDetail} />
               <Route path="/config" component={Config} />
+              <Route path="/settings" component={Settings} />
               <Route path="/admins/new" component={CreateAdmin} />
               <Route component={NotFound} />
             </Switch>
