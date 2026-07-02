@@ -39,6 +39,10 @@ class AdminCreatedResponse(AdminRead):
     temporary_password: str | None = None
 
 
+class AdminCountResponse(BaseModel):
+    count: int
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

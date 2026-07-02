@@ -19,6 +19,7 @@ import {
   listTrips,
   type TripFilters,
 } from "@/api/trips.api";
+import { getAdminCount } from "@/api/auth.api";
 import { getDashboardSummary, getMovements } from "@/api/dashboard.api";
 import { getConfiguration, updateConfiguration } from "@/api/consents.api";
 import type {
@@ -42,7 +43,16 @@ export const queryKeys = {
   dashboardSummary: ["dashboard", "summary"] as const,
   movements: (limit: number) => ["dashboard", "movements", limit] as const,
   config: ["config"] as const,
+  adminCount: ["admins", "count"] as const,
 };
+
+// ---- Admins ----
+export function useAdminCount() {
+  return useQuery<{ count: number }>({
+    queryKey: queryKeys.adminCount,
+    queryFn: () => getAdminCount(),
+  });
+}
 
 // ---- Branches ----
 export function useBranches() {

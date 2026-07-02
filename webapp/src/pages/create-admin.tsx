@@ -14,7 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { UserPlus, KeyRound, Copy, Check } from "lucide-react";
+import { UserPlus, KeyRound, Copy, Check, Users } from "lucide-react";
+import { useAdminCount } from "@/hooks/queries";
 
 // Provision an additional administrator. Reachable only from inside the
 // authenticated admin area; the backend enforces that the caller is an
@@ -30,6 +31,7 @@ export default function CreateAdmin() {
   const [copied, setCopied] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const { data: adminCount, refetch: refetchAdminCount } = useAdminCount();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +40,7 @@ export default function CreateAdmin() {
     setIsLoading(true);
     try {
       const admin = await createAdmin({ full_name: fullName, email });
+      refetchAdminCount();
       if (admin.temporary_password) {
         setCreated({ email: admin.email, password: admin.temporary_password });
       } else {
@@ -76,11 +79,25 @@ export default function CreateAdmin() {
   if (created) {
     return (
       <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-2xl">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Administrators</h2>
-          <p className="text-muted-foreground">
-            Provision a new administrator account for the operations console.
-          </p>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-bold tracking-tight">Administrators</h2>
+            <p className="text-muted-foreground">
+              Provision a new administrator account for the operations console.
+            </p>
+          </div>
+          {adminCount && (
+            <div
+              className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm shrink-0"
+              data-testid="badge-admin-count"
+            >
+              <Users className="w-4 h-4 text-primary" />
+              <span className="font-semibold">{adminCount.count}</span>
+              <span className="text-muted-foreground">
+                {adminCount.count === 1 ? "admin" : "admins"}
+              </span>
+            </div>
+          )}
         </div>
 
         <Card>
@@ -139,11 +156,25 @@ export default function CreateAdmin() {
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-2xl">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Administrators</h2>
-        <p className="text-muted-foreground">
-          Provision a new administrator account for the operations console.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Administrators</h2>
+          <p className="text-muted-foreground">
+            Provision a new administrator account for the operations console.
+          </p>
+        </div>
+        {adminCount && (
+          <div
+            className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm shrink-0"
+            data-testid="badge-admin-count"
+          >
+            <Users className="w-4 h-4 text-primary" />
+            <span className="font-semibold">{adminCount.count}</span>
+            <span className="text-muted-foreground">
+              {adminCount.count === 1 ? "admin" : "admins"}
+            </span>
+          </div>
+        )}
       </div>
 
       <Card>

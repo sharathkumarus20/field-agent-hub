@@ -5,7 +5,7 @@ import datetime as dt
 import secrets
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -78,6 +78,10 @@ def create_admin(
     db.commit()
     db.refresh(admin)
     return admin, generated
+
+
+def count_admins(db: Session) -> int:
+    return db.scalar(select(func.count()).select_from(Admin)) or 0
 
 
 def authenticate_admin(db: Session, email: str, password: str) -> Admin:

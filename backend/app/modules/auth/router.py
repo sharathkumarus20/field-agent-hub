@@ -10,6 +10,7 @@ from app.deps import get_current_admin
 from app.modules.auth import service
 from app.modules.auth.models import Admin
 from app.modules.auth.schemas import (
+    AdminCountResponse,
     AdminCreatedResponse,
     AdminCreateRequest,
     AdminLoginRequest,
@@ -58,6 +59,14 @@ def create_admin(
         full_name=admin.full_name,
         temporary_password=temporary_password,
     )
+
+
+@router.get("/admins/count", response_model=AdminCountResponse)
+def count_admins(
+    _: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    return AdminCountResponse(count=service.count_admins(db))
 
 
 @router.post("/admin/login", response_model=TokenResponse)

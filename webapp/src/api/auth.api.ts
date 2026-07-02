@@ -25,6 +25,12 @@ export function createAdmin(input: AdminCreateInput): Promise<AdminCreated> {
   });
 }
 
+export function getAdminCount(): Promise<{ count: number }> {
+  return apiRequest<{ count: number }>("/auth/admins/count", {
+    method: "GET",
+  });
+}
+
 export function adminLogin(input: AdminLoginInput): Promise<TokenResponse> {
   return apiRequest<TokenResponse>("/auth/admin/login", {
     method: "POST",
