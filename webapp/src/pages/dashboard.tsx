@@ -51,7 +51,7 @@ export default function Dashboard() {
               </CardContent>
             </Card>
           </Link>
-          <Link href="/employees" data-testid="link-metric-completed-today">
+          <Link href="/trips?filter=completed-today" data-testid="link-metric-completed-today">
             <Card className="group cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all h-full">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Completed Today</CardTitle>
@@ -60,7 +60,7 @@ export default function Dashboard() {
               <CardContent>
                 <div className="text-2xl font-bold">{summaryData.summary.completed_trips_today}</div>
                 <p className="text-xs text-muted-foreground flex items-center gap-1">
-                  View employees
+                  View trips
                   <ChevronRight className="h-3 w-3 opacity-0 -translate-x-1 transition-all group-hover:opacity-100 group-hover:translate-x-0" />
                 </p>
               </CardContent>

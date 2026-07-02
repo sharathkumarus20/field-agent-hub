@@ -15,6 +15,7 @@ import Employees from "@/pages/employees";
 import EmployeeDetail from "@/pages/employee-detail";
 import Branches from "@/pages/branches";
 import BranchDetail from "@/pages/branch-detail";
+import Trips from "@/pages/trips";
 import TripDetail from "@/pages/trip-detail";
 import Config from "@/pages/config";
 import Settings from "@/pages/settings";
@@ -51,6 +52,7 @@ function Router() {
               <Route path="/employees/:id" component={EmployeeDetail} />
               <Route path="/branches" component={Branches} />
               <Route path="/branches/:id" component={BranchDetail} />
+              <Route path="/trips" component={Trips} />
               <Route path="/trips/:id" component={TripDetail} />
               <Route path="/config" component={Config} />
               <Route path="/settings" component={Settings} />
