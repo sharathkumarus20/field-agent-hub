@@ -133,10 +133,10 @@ function PlaceholderRouteMap({
     const dest = destination ? toCanvas(destination) : null;
     const orig = origin ? toCanvas(origin) : null;
 
-    // Planned leg: from the latest known position (last GPS point, else the
-    // agent's current location) to the destination.
-    const plannedFrom = pts.length > 0 ? pts[pts.length - 1] : orig;
-    const planned = dest && plannedFrom ? { from: plannedFrom, to: dest } : null;
+    // Planned leg: the dashed "where you're headed" line, shown only before the
+    // trip starts (planned mode, signalled by `origin`). Active and completed
+    // trips show the solid traveled route instead of this dashed line.
+    const planned = dest && orig ? { from: orig, to: dest } : null;
 
     return { pts, segments, dest, orig, planned };
   }, [route, destination, origin]);

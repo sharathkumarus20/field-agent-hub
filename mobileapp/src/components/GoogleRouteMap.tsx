@@ -135,14 +135,16 @@ export function GoogleRouteMap({
     [segments],
   );
 
-  // Planned route: the real road polyline when available, else a straight line
-  // from the latest known position (last GPS point, else origin) to the pin.
+  // Planned route: the dashed "where you're headed" line, shown only before the
+  // trip starts (planned mode, signalled by `origin`). The real road polyline is
+  // used when available, else a straight line from the origin to the pin. Active
+  // and completed trips never draw this dashed line — they show the solid
+  // traveled route instead.
   const plannedCoords = useMemo(() => {
     if (plannedRoute && plannedRoute.length > 1) return plannedRoute.map(toCoord);
-    const from = points.length > 0 ? points[points.length - 1] : origin;
-    if (from && destination) return [toCoord(from), toCoord(destination)];
+    if (origin && destination) return [toCoord(origin), toCoord(destination)];
     return [];
-  }, [plannedRoute, points, origin, destination]);
+  }, [plannedRoute, origin, destination]);
 
   // Current position marker: freshest live fix, else the playback index, else
   // the last recorded point.

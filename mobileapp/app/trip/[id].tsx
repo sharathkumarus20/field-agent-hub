@@ -337,7 +337,7 @@ export default function TripDetailScreen() {
             <>
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <View style={styles.metaGrid}>
-                <MetaItem label="Total distance" value={formatDistanceKm(routeData.total_distance_km)} />
+                <MetaItem label="Total distance covered" value={formatDistanceKm(routeData.total_distance_km)} />
                 <MetaItem label="Tracked" value={formatDistanceKm(routeData.tracked_distance_km)} />
                 <MetaItem label="Untracked" value={formatDistanceKm(routeData.untracked_distance_km)} />
                 <MetaItem label="GPS points" value={String(routeData.point_count)} />
