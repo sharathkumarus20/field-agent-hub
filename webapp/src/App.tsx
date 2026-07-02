@@ -18,6 +18,7 @@ import Branches from "@/pages/branches";
 import BranchDetail from "@/pages/branch-detail";
 import Trips from "@/pages/trips";
 import TripDetail from "@/pages/trip-detail";
+import Assignments from "@/pages/assignments";
 import Config from "@/pages/config";
 import Settings from "@/pages/settings";
 import CreateAdmin from "@/pages/create-admin";
@@ -56,6 +57,7 @@ function Router() {
               <Route path="/branches/:id" component={BranchDetail} />
               <Route path="/trips" component={Trips} />
               <Route path="/trips/:id" component={TripDetail} />
+              <Route path="/assignments" component={Assignments} />
               <Route path="/config" component={Config} />
               <Route path="/settings" component={Settings} />
               <Route path="/admins/new" component={CreateAdmin} />

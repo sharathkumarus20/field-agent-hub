@@ -34,6 +34,9 @@ class Trip(UUIDMixin, TimestampMixin, Base):
     )
     mode_of_transport: Mapped[str] = mapped_column(String(50), nullable=False)
     destination_text: Mapped[str] = mapped_column(String(500), nullable=False)
+    # Optional customer at the destination, carried over from an admin
+    # assignment when the trip was created from one (null for self-created trips).
+    customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     destination_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     destination_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
     start_lat: Mapped[float | None] = mapped_column(Float, nullable=True)

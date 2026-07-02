@@ -14,6 +14,10 @@ class TripCreate(BaseModel):
     destination_text: str = Field(min_length=1, max_length=500)
     destination_lat: float | None = Field(default=None, ge=-90, le=90)
     destination_lng: float | None = Field(default=None, ge=-180, le=180)
+    # When set, links this trip to an admin assignment (the agent tapped an
+    # "assigned trip"). The assignment must belong to the calling agent and be
+    # in ASSIGNED status; it is then marked STARTED and its customer carried over.
+    assignment_id: str | None = Field(default=None, max_length=36)
 
 
 class TripLocation(BaseModel):
@@ -55,6 +59,7 @@ class TripRead(BaseModel):
     employee_id: str
     mode_of_transport: str
     destination_text: str
+    customer_name: str | None = None
     destination_lat: float | None = None
     destination_lng: float | None = None
     start_lat: float | None = None

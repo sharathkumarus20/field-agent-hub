@@ -9,8 +9,22 @@ import { Button } from "@/src/components/ui/Button";
 import { Card } from "@/src/components/ui/Card";
 import { ScreenContainer } from "@/src/components/ui/ScreenContainer";
 import { TripListItem } from "@/src/components/TripListItem";
-import { useMyTrips } from "@/src/hooks/queries";
+import { useMyAssignments, useMyTrips } from "@/src/hooks/queries";
 import { useAuth } from "@/src/store/auth-context";
+import type { Assignment } from "@/src/types";
+
+function openAssignment(assignment: Assignment) {
+  router.push({
+    pathname: "/trip/new",
+    params: {
+      assignmentId: assignment.id,
+      destination: assignment.destination_text,
+      customerName: assignment.customer_name ?? "",
+      lat: assignment.destination_lat != null ? String(assignment.destination_lat) : "",
+      lng: assignment.destination_lng != null ? String(assignment.destination_lng) : "",
+    },
+  });
+}
 
 function StatTile({
   label,
@@ -37,11 +51,13 @@ export default function DashboardScreen() {
   const colors = useColors();
   const { employee } = useAuth();
   const { data: trips, isLoading, refetch, isRefetching } = useMyTrips();
+  const { data: assignments, refetch: refetchAssignments } = useMyAssignments();
 
   useFocusEffect(
     useCallback(() => {
       void refetch();
-    }, [refetch]),
+      void refetchAssignments();
+    }, [refetch, refetchAssignments]),
   );
 
   const stats = useMemo(() => {
@@ -108,6 +124,57 @@ export default function DashboardScreen() {
           onPress={() => router.push("/trip/new")}
         />
       )}
+
+      {(assignments ?? []).length > 0 ? (
+        <View style={styles.assignmentsBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+              Assigned trips
+            </Text>
+            <Badge label={String((assignments ?? []).length)} tone="primary" />
+          </View>
+          <View style={styles.list}>
+            {(assignments ?? []).map((assignment) => (
+              <Card key={assignment.id} style={styles.assignmentCard}>
+                <View style={styles.assignmentRow}>
+                  <Feather name="map-pin" size={16} color={colors.primary} />
+                  <Text
+                    style={[styles.assignmentDest, { color: colors.foreground }]}
+                    numberOfLines={2}
+                  >
+                    {assignment.destination_text}
+                  </Text>
+                </View>
+                {assignment.customer_name ? (
+                  <View style={styles.assignmentRow}>
+                    <Feather name="user" size={14} color={colors.mutedForeground} />
+                    <Text
+                      style={[
+                        styles.assignmentCustomer,
+                        { color: colors.mutedForeground },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {assignment.customer_name}
+                    </Text>
+                  </View>
+                ) : null}
+                <Button
+                  label="Start this trip"
+                  icon={
+                    <Feather
+                      name="arrow-right"
+                      size={16}
+                      color={colors.primaryForeground}
+                    />
+                  }
+                  onPress={() => openAssignment(assignment)}
+                />
+              </Card>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
@@ -181,6 +248,11 @@ const styles = StyleSheet.create({
   sectionTitle: { fontFamily: "Inter_600SemiBold", fontSize: 18 },
   link: { fontFamily: "Inter_500Medium", fontSize: 14 },
   list: { gap: 10, paddingBottom: 100 },
+  assignmentsBlock: { marginBottom: 8 },
+  assignmentCard: { gap: 10 },
+  assignmentRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  assignmentDest: { flex: 1, fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  assignmentCustomer: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 13 },
   muted: { fontFamily: "Inter_400Regular", fontSize: 14 },
   empty: { alignItems: "center", gap: 8, paddingVertical: 16 },
   emptyTitle: { fontFamily: "Inter_600SemiBold", fontSize: 16 },

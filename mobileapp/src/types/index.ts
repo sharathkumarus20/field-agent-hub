@@ -72,6 +72,28 @@ export interface TripCreateInput {
   destination_text: string;
   destination_lat?: number | null;
   destination_lng?: number | null;
+  // When set, the trip is created from an admin assignment and the backend
+  // links + marks that assignment as STARTED (and copies its customer name).
+  assignment_id?: string | null;
+}
+
+export type AssignmentStatus = "PENDING" | "ASSIGNED" | "STARTED" | "CANCELLED";
+
+export interface Assignment {
+  id: string;
+  branch_id: string;
+  employee_id: string | null;
+  customer_name: string | null;
+  destination_text: string;
+  destination_lat: number | null;
+  destination_lng: number | null;
+  status: AssignmentStatus;
+  trip_id: string | null;
+  created_at: string;
+  assigned_at: string | null;
+  started_at: string | null;
+  branch?: Branch | null;
+  employee?: Employee | null;
 }
 
 // Start/end position for a trip. Coordinates are optional: an agent may start

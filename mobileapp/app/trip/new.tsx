@@ -1,5 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -49,6 +49,22 @@ export default function NewTripScreen() {
   // too in case it's opened directly (deep link, stale navigation).
   const { data: trips } = useMyTrips();
   const activeTrip = (trips ?? []).find((t) => t.status === "ACTIVE");
+
+  // When opened from an admin assignment, the destination (and optionally
+  // coordinates + customer) are pre-filled. The agent still picks transport and
+  // uses the same create→start flow; the assignment id links them server-side.
+  const params = useLocalSearchParams<{
+    assignmentId?: string;
+    destination?: string;
+    customerName?: string;
+    lat?: string;
+    lng?: string;
+  }>();
+  const assignmentId = typeof params.assignmentId === "string" ? params.assignmentId : undefined;
+  const assignmentCustomer =
+    typeof params.customerName === "string" && params.customerName.length > 0
+      ? params.customerName
+      : null;
 
   const [transport, setTransport] = useState<string>(TRANSPORT_OPTIONS[2].value);
   const [destination, setDestination] = useState("");
@@ -101,6 +117,30 @@ export default function NewTripScreen() {
       cancelled = true;
     };
   }, []);
+
+  // Prefill from an assignment (runs once). If coordinates were provided we pin
+  // the place immediately so distance/ETA loads without a Places lookup; the
+  // agent can still edit the destination, which clears the pin as usual.
+  const prefilledRef = useRef(false);
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    const dest = typeof params.destination === "string" ? params.destination : "";
+    if (!dest) return;
+    prefilledRef.current = true;
+    setDestination(dest);
+    setSearchEnabled(false);
+    const lat = params.lat ? Number(params.lat) : NaN;
+    const lng = params.lng ? Number(params.lng) : NaN;
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      setSelected({
+        place_id: "",
+        formatted_address: dest,
+        lat,
+        lng,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.destination, params.lat, params.lng]);
 
   // Debounce the typed text before hitting the autocomplete endpoint.
   useEffect(() => {
@@ -221,6 +261,7 @@ export default function NewTripScreen() {
         destination_text: selected?.formatted_address ?? destination.trim(),
         destination_lat: selected?.lat,
         destination_lng: selected?.lng,
+        assignment_id: assignmentId ?? null,
       });
       router.replace(`/trip/${trip.id}`);
     } catch (err) {
@@ -253,6 +294,28 @@ export default function NewTripScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
         >
+          {assignmentId ? (
+            <View
+              style={[
+                styles.assignmentBanner,
+                {
+                  backgroundColor: colors.accent,
+                  borderColor: colors.primary,
+                  borderRadius: colors.radius + 2,
+                },
+              ]}
+            >
+              <Feather name="clipboard" size={18} color={colors.primary} />
+              <Text
+                style={[styles.assignmentBannerText, { color: colors.foreground }]}
+              >
+                {assignmentCustomer
+                  ? `Assigned trip for ${assignmentCustomer}. Pick your transport, then create to start.`
+                  : "Assigned trip. Pick your transport, then create to start."}
+              </Text>
+            </View>
+          ) : null}
+
           <View style={styles.section}>
             <Text style={[styles.label, { color: colors.foreground }]}>
               Mode of transport
@@ -583,5 +646,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   activeBannerText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
+  assignmentBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderWidth: 1.5,
+  },
+  assignmentBannerText: { flex: 1, fontFamily: "Inter_500Medium", fontSize: 13, lineHeight: 18 },
   hint: { fontFamily: "Inter_400Regular", fontSize: 13, textAlign: "center" },
 });

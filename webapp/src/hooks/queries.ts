@@ -23,8 +23,16 @@ import { getAdminCount } from "@/api/auth.api";
 import { getDashboardSummary, getMovements } from "@/api/dashboard.api";
 import { getAdminAnalytics } from "@/api/analytics.api";
 import { getConfiguration, updateConfiguration } from "@/api/consents.api";
+import {
+  assignAssignment,
+  cancelAssignment,
+  listAssignments,
+  uploadAssignments,
+  type AssignmentFilters,
+} from "@/api/assignments.api";
 import type {
   AdminAnalyticsResponse,
+  Assignment,
   Branch,
   Configuration,
   DashboardSummaryResponse,
@@ -47,6 +55,8 @@ export const queryKeys = {
   analytics: ["analytics", "overview"] as const,
   config: ["config"] as const,
   adminCount: ["admins", "count"] as const,
+  assignments: (filters?: AssignmentFilters) =>
+    ["assignments", filters ?? {}] as const,
 };
 
 // ---- Admins ----
@@ -199,6 +209,45 @@ export function useUpdateConfiguration() {
     mutationFn: updateConfiguration,
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.config, data);
+    },
+  });
+}
+
+// ---- Trip assignments ----
+export function useAssignments(filters: AssignmentFilters = {}) {
+  return useQuery<Assignment[]>({
+    queryKey: queryKeys.assignments(filters),
+    queryFn: () => listAssignments(filters),
+  });
+}
+
+export function useUploadAssignments() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: uploadAssignments,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["assignments"] });
+    },
+  });
+}
+
+export function useAssignAssignment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, employeeId }: { id: string; employeeId: string }) =>
+      assignAssignment(id, employeeId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["assignments"] });
+    },
+  });
+}
+
+export function useCancelAssignment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => cancelAssignment(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["assignments"] });
     },
   });
 }

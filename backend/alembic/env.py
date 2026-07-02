@@ -20,6 +20,7 @@ from app.core.config import settings  # noqa: E402
 from app.db.base import Base  # noqa: E402
 
 # Import all model modules so their tables register on Base.metadata.
+import app.modules.assignments.models  # noqa: E402,F401
 import app.modules.auth.models  # noqa: E402,F401
 import app.modules.consents.models  # noqa: E402,F401
 import app.modules.trips.models  # noqa: E402,F401

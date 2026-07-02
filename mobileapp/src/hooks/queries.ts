@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 
 import { getMyAnalytics } from "@/src/api/analytics.api";
+import { listMyAssignments } from "@/src/api/assignments.api";
 import { autocompletePlaces, getDirections } from "@/src/api/places.api";
 import {
   createTrip,
@@ -35,6 +36,15 @@ export const analyticsKeys = {
 
 export function useMyAnalytics() {
   return useQuery({ queryKey: analyticsKeys.me, queryFn: getMyAnalytics });
+}
+
+export const assignmentKeys = {
+  me: ["assignments", "me"] as const,
+};
+
+// Assigned trips the agent hasn't started yet.
+export function useMyAssignments() {
+  return useQuery({ queryKey: assignmentKeys.me, queryFn: listMyAssignments });
 }
 
 export function useTrip(id: string, options?: { refetchInterval?: number }) {
@@ -107,6 +117,7 @@ export function useCreateTrip() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
       void qc.invalidateQueries({ queryKey: analyticsKeys.me });
+      void qc.invalidateQueries({ queryKey: assignmentKeys.me });
     },
   });
 }

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.base import utcnow
+from app.modules.assignments.models import AssignmentStatus, TripAssignment
 from app.modules.trips.geocoding import geocoding_client
 from app.modules.trips.models import TrackingPing, Trip, TripStatus
 from app.modules.trips.places import places_client
@@ -104,15 +105,42 @@ def create_trip(db: Session, employee_id: str, data: TripCreate) -> Trip:
             destination_lat = coords["lat"]
             destination_lng = coords["lng"]
 
+    # If this trip is being started from an admin assignment, validate it up
+    # front (before creating the trip) so a bad link never leaves an orphan.
+    assignment = None
+    if data.assignment_id:
+        assignment = db.get(TripAssignment, data.assignment_id)
+        if (
+            assignment is None
+            or assignment.employee_id != employee_id
+            or assignment.status != AssignmentStatus.ASSIGNED
+            or assignment.trip_id is not None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This assigned trip is not available to start.",
+            )
+
     trip = Trip(
         employee_id=employee_id,
         mode_of_transport=data.mode_of_transport.strip(),
         destination_text=destination_text,
         destination_lat=destination_lat,
         destination_lng=destination_lng,
+        customer_name=assignment.customer_name if assignment else None,
         status=TripStatus.CREATED,
     )
     db.add(trip)
+    db.flush()
+
+    # Link the assignment to the freshly created trip and mark it started so it
+    # disappears from the agent's "assigned trips" list.
+    if assignment is not None:
+        assignment.trip_id = trip.id
+        assignment.status = AssignmentStatus.STARTED
+        assignment.started_at = utcnow()
+        db.add(assignment)
+
     db.commit()
     db.refresh(trip)
     return trip

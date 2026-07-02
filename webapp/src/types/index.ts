@@ -227,3 +227,37 @@ export interface EmployeeUpdateInput {
 export interface ConfigurationInput {
   consent_interval_days: number;
 }
+
+// ---- Trip assignments ----
+
+export type AssignmentStatus = "PENDING" | "ASSIGNED" | "STARTED" | "CANCELLED";
+
+export interface Assignment {
+  id: string;
+  branch_id: string;
+  employee_id: string | null;
+  customer_name: string | null;
+  destination_text: string;
+  destination_lat: number | null;
+  destination_lng: number | null;
+  status: AssignmentStatus;
+  trip_id: string | null;
+  created_at: string;
+  assigned_at: string | null;
+  started_at: string | null;
+  branch: Branch | null;
+  employee: Employee | null;
+}
+
+export interface AssignmentUploadRowError {
+  row: number;
+  message: string;
+}
+
+export interface AssignmentUploadResult {
+  total_rows: number;
+  created: number;
+  assigned: number;
+  pending: number;
+  errors: AssignmentUploadRowError[];
+}
