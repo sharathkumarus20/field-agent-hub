@@ -48,14 +48,23 @@ export function useTripRoute(id: string, options?: { refetchInterval?: number })
 
 // Destination autocomplete. Only fires once the query is meaningful (>= 3
 // chars); React Query cancels superseded requests via the passed AbortSignal.
-export function usePlaceAutocomplete(query: string, sessionToken: string) {
+export function usePlaceAutocomplete(
+  query: string,
+  sessionToken: string,
+  origin?: { lat: number; lng: number } | null,
+) {
   const trimmed = query.trim();
+  // Round the bias point so tiny GPS jitter doesn't fragment the cache key.
+  const biasKey = origin
+    ? `${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}`
+    : "none";
   return useQuery({
     // sessionToken is part of the request identity (Places billing), so it
     // belongs in the cache key too — otherwise a rotated session could reuse a
     // prior session's cached predictions for the same input.
-    queryKey: ["places", "autocomplete", sessionToken, trimmed],
-    queryFn: ({ signal }) => autocompletePlaces(trimmed, sessionToken, signal),
+    queryKey: ["places", "autocomplete", sessionToken, trimmed, biasKey],
+    queryFn: ({ signal }) =>
+      autocompletePlaces(trimmed, sessionToken, origin, signal),
     enabled: trimmed.length >= 3,
     staleTime: 60_000,
   });

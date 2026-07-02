@@ -93,11 +93,18 @@ export interface PlaceDetails {
   lng: number;
 }
 
+export type TravelMode = "driving" | "walking" | "bicycling" | "transit";
+
 export interface DistanceResult {
   distance_text: string;
   distance_meters: number;
   duration_text: string;
   duration_seconds: number;
+  mode: TravelMode;
+}
+
+export interface ReverseGeocodeResult {
+  formatted_address: string | null;
 }
 
 export interface PingInput {

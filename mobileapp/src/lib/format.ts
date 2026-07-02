@@ -11,6 +11,23 @@ export const TRANSPORT_OPTIONS = [
   { value: "WALKING", label: "Walking", icon: "walk" },
 ] as const;
 
+// Google travel mode used to estimate travel time for a transport option,
+// mirroring how Google Maps switches ETA by mode.
+export function transportTravelMode(
+  value: string,
+): "driving" | "walking" | "bicycling" | "transit" {
+  switch (value) {
+    case "WALKING":
+      return "walking";
+    case "BUS":
+    case "METRO":
+      return "transit";
+    default:
+      // 2/3/4-wheeler and anything unknown → road driving estimate.
+      return "driving";
+  }
+}
+
 export function transportLabel(value: string): string {
   const match = TRANSPORT_OPTIONS.find((o) => o.value === value);
   if (match) return match.label;

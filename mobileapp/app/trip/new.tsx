@@ -17,11 +17,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
 import { ApiError } from "@/src/api/client";
-import { getDistance, getPlaceDetails } from "@/src/api/places.api";
+import {
+  getDistance,
+  getPlaceDetails,
+  reverseGeocode,
+} from "@/src/api/places.api";
 import { Button } from "@/src/components/ui/Button";
 import { TextField } from "@/src/components/ui/TextField";
 import { useCreateTrip, usePlaceAutocomplete } from "@/src/hooks/queries";
-import { TRANSPORT_OPTIONS } from "@/src/lib/format";
+import {
+  TRANSPORT_OPTIONS,
+  transportLabel,
+  transportTravelMode,
+} from "@/src/lib/format";
 import type { DistanceResult, PlaceDetails, PlaceSuggestion } from "@/src/types";
 
 function newSessionToken(): string {
@@ -64,6 +72,41 @@ export default function NewTripScreen() {
   // (or one abandoned by further typing) can't clobber the current one.
   const selectionRef = useRef(0);
 
+  // Current location ("Your location" origin, like Google Maps). Best-effort:
+  // fetched once on mount; the address is resolved via the backend.
+  const [origin, setOrigin] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [originAddress, setOriginAddress] = useState<string | null>(null);
+  const [originStatus, setOriginStatus] = useState<
+    "loading" | "ready" | "unavailable"
+  >("loading");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const loc = await getCurrentLocation();
+        if (cancelled) return;
+        setOrigin(loc);
+        setOriginStatus("ready");
+        try {
+          const res = await reverseGeocode(loc);
+          if (!cancelled && res.formatted_address) {
+            setOriginAddress(res.formatted_address);
+          }
+        } catch {
+          // Best-effort: keep the generic "Current location" label.
+        }
+      } catch {
+        if (!cancelled) setOriginStatus("unavailable");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Debounce the typed text before hitting the autocomplete endpoint.
   useEffect(() => {
     const t = setTimeout(() => setDebounced(destination), 300);
@@ -73,6 +116,7 @@ export default function NewTripScreen() {
   const suggestionsQuery = usePlaceAutocomplete(
     searchEnabled ? debounced : "",
     sessionToken,
+    origin,
   );
   const suggestions = suggestionsQuery.data ?? [];
   const showSuggestions =
@@ -85,8 +129,13 @@ export default function NewTripScreen() {
     if (error) setError(null);
     setSearchEnabled(true);
     // Any manual edit abandons a previously pinned place and any in-flight
-    // details/distance work started for it.
+    // details/distance work started for it. Clear the in-flight spinners too:
+    // the abandoned request's `finally` blocks intentionally skip state
+    // updates once the requestId no longer matches, so they must be reset
+    // here or a stale "Pinning location…" spinner could stick forever.
     selectionRef.current += 1;
+    setResolving(false);
+    setDistanceLoading(false);
     if (selected) {
       setSelected(null);
       setDistance(null);
@@ -99,11 +148,12 @@ export default function NewTripScreen() {
     setDistance(null);
     setDistanceNote(null);
     try {
-      const origin = await getCurrentLocation();
-      const result = await getDistance(origin, {
-        lat: details.lat,
-        lng: details.lng,
-      });
+      const from = origin ?? (await getCurrentLocation());
+      const result = await getDistance(
+        from,
+        { lat: details.lat, lng: details.lng },
+        transportTravelMode(transport),
+      );
       if (selectionRef.current !== requestId) return;
       setDistance(result);
     } catch (err) {
@@ -133,7 +183,8 @@ export default function NewTripScreen() {
       setSelected(details);
       // Places billing: a session ends once details are fetched.
       setSessionToken(newSessionToken());
-      void loadDistance(details, requestId);
+      // Distance/ETA is loaded by the effect below (keyed on the selected
+      // place + transport mode) so switching transport recomputes it.
     } catch {
       // Non-fatal: keep the typed text; the backend will geocode on create.
       if (selectionRef.current !== requestId) return;
@@ -142,6 +193,16 @@ export default function NewTripScreen() {
       if (selectionRef.current === requestId) setResolving(false);
     }
   }
+
+  // Load (and reload) the distance/ETA whenever a place is pinned or the
+  // transport mode changes, so the travel time always matches the selected
+  // mode — like switching modes in Google Maps.
+  useEffect(() => {
+    if (!selected) return;
+    const requestId = (selectionRef.current += 1);
+    void loadDistance(selected, requestId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, transport]);
 
   async function handleCreate() {
     if (!canSubmit) return;
@@ -236,6 +297,48 @@ export default function NewTripScreen() {
           </View>
 
           <View style={styles.section}>
+            <View
+              style={[
+                styles.originRow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  borderRadius: colors.radius,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name="crosshairs-gps"
+                size={18}
+                color={
+                  originStatus === "unavailable"
+                    ? colors.mutedForeground
+                    : colors.primary
+                }
+              />
+              <View style={styles.flex}>
+                <Text style={[styles.originTitle, { color: colors.foreground }]}>
+                  Your location
+                </Text>
+                <Text
+                  style={[
+                    styles.originSubtitle,
+                    { color: colors.mutedForeground },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {originStatus === "loading"
+                    ? "Locating…"
+                    : originStatus === "unavailable"
+                      ? "Current location unavailable"
+                      : (originAddress ?? "Current location")}
+                </Text>
+              </View>
+              {originStatus === "loading" ? (
+                <ActivityIndicator size="small" color={colors.mutedForeground} />
+              ) : null}
+            </View>
+
             <TextField
               label="Destination"
               placeholder="Search an address or place"
@@ -365,8 +468,8 @@ export default function NewTripScreen() {
                   <View style={styles.distanceRow}>
                     <Feather name="navigation" size={14} color={colors.primary} />
                     <Text style={[styles.distanceText, { color: colors.primary }]}>
-                      {distance.distance_text} · {distance.duration_text} from your
-                      location
+                      {distance.distance_text} · {distance.duration_text} by{" "}
+                      {transportLabel(transport)}
                     </Text>
                   </View>
                 ) : distanceNote ? (
@@ -417,6 +520,16 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   transportLabel: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
+  originRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+  },
+  originTitle: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  originSubtitle: { fontFamily: "Inter_400Regular", fontSize: 12, marginTop: 1 },
   searchingRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   searchingText: { fontFamily: "Inter_400Regular", fontSize: 13 },
   suggestions: { borderWidth: 1, overflow: "hidden" },

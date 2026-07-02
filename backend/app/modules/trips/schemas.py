@@ -78,6 +78,13 @@ class DistanceResult(BaseModel):
     distance_meters: int
     duration_text: str
     duration_seconds: int
+    # Travel mode the estimate was computed for (driving/walking/bicycling/transit).
+    mode: str = "driving"
+
+
+class ReverseGeocodeResult(BaseModel):
+    # Best-effort: null when the address can't be resolved.
+    formatted_address: str | None = None
 
 
 class RoutePoint(BaseModel):

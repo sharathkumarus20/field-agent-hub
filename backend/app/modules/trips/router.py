@@ -21,6 +21,7 @@ from app.modules.trips.schemas import (
     PingBatchCreate,
     PlaceDetails,
     PlaceSuggestion,
+    ReverseGeocodeResult,
     RouteResponse,
     TripCreate,
     TripLocation,
@@ -91,9 +92,13 @@ def add_pings(
 def places_autocomplete(
     query: str = Query(min_length=1, max_length=200),
     session_token: str | None = Query(default=None, max_length=64),
+    # Optional caller position: biases (never restricts) results toward the
+    # agent's area, like the Google Maps search box.
+    origin_lat: float | None = Query(default=None, ge=-90, le=90),
+    origin_lng: float | None = Query(default=None, ge=-180, le=180),
     _: FieldEmployee = Depends(get_current_employee),
 ):
-    return places_client.autocomplete(query, session_token)
+    return places_client.autocomplete(query, session_token, origin_lat, origin_lng)
 
 
 @router.get("/places/details", response_model=PlaceDetails)
@@ -117,15 +122,29 @@ def places_distance(
     origin_lng: float = Query(ge=-180, le=180),
     dest_lat: float = Query(ge=-90, le=90),
     dest_lng: float = Query(ge=-180, le=180),
+    mode: str = Query(default="driving", pattern="^(driving|walking|bicycling|transit)$"),
     _: FieldEmployee = Depends(get_current_employee),
 ):
-    result = places_client.distance(origin_lat, origin_lng, dest_lat, dest_lng)
+    result = places_client.distance(origin_lat, origin_lng, dest_lat, dest_lng, mode)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Distance is unavailable right now.",
         )
     return result
+
+
+@router.get("/places/reverse-geocode", response_model=ReverseGeocodeResult)
+def places_reverse_geocode(
+    lat: float = Query(ge=-90, le=90),
+    lng: float = Query(ge=-180, le=180),
+    _: FieldEmployee = Depends(get_current_employee),
+):
+    # Best-effort: returns {"formatted_address": null} when unresolvable so the
+    # client can degrade gracefully (never a hard error for the create flow).
+    return ReverseGeocodeResult(
+        formatted_address=places_client.reverse_geocode(lat, lng)
+    )
 
 
 @router.get("/me/trips", response_model=list[TripRead])

@@ -23,7 +23,11 @@ logger = get_logger("app.places")
 _AUTOCOMPLETE_URL = "https://maps.googleapis.com/maps/api/place/autocomplete/json"
 _DETAILS_URL = "https://maps.googleapis.com/maps/api/place/details/json"
 _DISTANCE_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
+_GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 _TIMEOUT_SECONDS = 5.0
+
+# Travel modes supported by the Google Distance Matrix API.
+VALID_TRAVEL_MODES = ("driving", "walking", "bicycling", "transit")
 
 
 def _get_json(url: str, params: dict) -> dict | None:
@@ -49,17 +53,32 @@ class PlacesClient:
     def enabled(self) -> bool:
         return bool(settings.google_maps_api_key)
 
-    def autocomplete(self, query: str, session_token: str | None = None) -> list[dict]:
-        """Return address predictions for ``query`` (empty list on any failure)."""
+    def autocomplete(
+        self,
+        query: str,
+        session_token: str | None = None,
+        origin_lat: float | None = None,
+        origin_lng: float | None = None,
+    ) -> list[dict]:
+        """Return place predictions for ``query`` (empty list on any failure).
+
+        No ``types`` filter is applied, so every kind of place Google Maps
+        knows (addresses, POIs, businesses, landmarks) is searchable. When the
+        caller supplies its current coordinates, results are *biased* (not
+        restricted) toward that area — the same behaviour as the Google Maps
+        search box, which ranks nearby matches first.
+        """
         query = (query or "").strip()
         api_key = settings.google_maps_api_key
         if not query or not api_key:
             return []
 
-        payload = _get_json(
-            _AUTOCOMPLETE_URL,
-            {"input": query, "key": api_key, "sessiontoken": session_token},
-        )
+        params: dict = {"input": query, "key": api_key, "sessiontoken": session_token}
+        if origin_lat is not None and origin_lng is not None:
+            params["location"] = f"{origin_lat},{origin_lng}"
+            params["radius"] = 50000  # 50 km bias (not a hard restriction)
+
+        payload = _get_json(_AUTOCOMPLETE_URL, params)
         if not payload:
             return []
 
@@ -129,21 +148,30 @@ class PlacesClient:
         origin_lng: float,
         dest_lat: float,
         dest_lng: float,
+        mode: str = "driving",
     ) -> dict | None:
-        """Driving distance/duration between two coordinates (``None`` on failure)."""
+        """Distance/duration between two coordinates for a travel ``mode``.
+
+        ``mode`` is one of ``VALID_TRAVEL_MODES`` (unknown values fall back to
+        driving). Returns ``None`` on any failure.
+        """
         api_key = settings.google_maps_api_key
         if not api_key:
             return None
 
-        payload = _get_json(
-            _DISTANCE_URL,
-            {
-                "origins": f"{origin_lat},{origin_lng}",
-                "destinations": f"{dest_lat},{dest_lng}",
-                "key": api_key,
-                "units": "metric",
-            },
-        )
+        travel_mode = mode if mode in VALID_TRAVEL_MODES else "driving"
+        params = {
+            "origins": f"{origin_lat},{origin_lng}",
+            "destinations": f"{dest_lat},{dest_lng}",
+            "key": api_key,
+            "units": "metric",
+            "mode": travel_mode,
+        }
+        if travel_mode == "transit":
+            # Transit estimates need a departure time; "now" mirrors Google Maps.
+            params["departure_time"] = "now"
+
+        payload = _get_json(_DISTANCE_URL, params)
         if not payload or payload.get("status") != "OK":
             if payload:
                 logger.info("Distance matrix returned status %s", payload.get("status"))
@@ -166,7 +194,29 @@ class PlacesClient:
             "distance_meters": int(distance.get("value") or 0),
             "duration_text": duration.get("text") or "",
             "duration_seconds": int(duration.get("value") or 0),
+            "mode": travel_mode,
         }
+
+    def reverse_geocode(self, lat: float, lng: float) -> str | None:
+        """Resolve coordinates to a human-readable address (``None`` on failure)."""
+        api_key = settings.google_maps_api_key
+        if not api_key:
+            return None
+
+        payload = _get_json(
+            _GEOCODE_URL,
+            {"latlng": f"{lat},{lng}", "key": api_key},
+        )
+        if not payload or payload.get("status") != "OK":
+            if payload:
+                logger.info("Reverse geocode returned status %s", payload.get("status"))
+            return None
+
+        results = payload.get("results") or []
+        if not results:
+            return None
+        address = results[0].get("formatted_address")
+        return str(address) if address else None
 
 
 places_client = PlacesClient()
