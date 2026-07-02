@@ -72,6 +72,7 @@ export function useCreateBranch() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.branches });
       qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
+      qc.invalidateQueries({ queryKey: queryKeys.analytics });
     },
   });
 }
@@ -99,6 +100,7 @@ export function useCreateEmployee() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.employees });
       qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
+      qc.invalidateQueries({ queryKey: queryKeys.analytics });
     },
   });
 }
@@ -112,6 +114,7 @@ export function useUpdateEmployee() {
       qc.setQueryData(queryKeys.employee(data.id), data);
       qc.invalidateQueries({ queryKey: queryKeys.employees });
       qc.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
+      qc.invalidateQueries({ queryKey: queryKeys.analytics });
     },
   });
 }
@@ -169,10 +172,16 @@ export function useMovements(
 }
 
 // ---- Analytics ----
+// Field agents execute trips on mobile, so the admin's browser has no local
+// mutation to react to. Poll (and refetch on focus/reconnect) so the dashboard
+// keeps reflecting trips as they happen, matching the live movement feed.
 export function useAdminAnalytics() {
   return useQuery<AdminAnalyticsResponse>({
     queryKey: queryKeys.analytics,
     queryFn: () => getAdminAnalytics(),
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 }
 

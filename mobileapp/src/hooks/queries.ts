@@ -106,6 +106,7 @@ export function useCreateTrip() {
     mutationFn: (input: TripCreateInput) => createTrip(input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.me });
     },
   });
 }
@@ -117,6 +118,7 @@ export function useStartTrip(id: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: tripKeys.detail(id) });
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.me });
     },
   });
 }
@@ -129,6 +131,7 @@ export function useEndTrip(id: string) {
       void qc.invalidateQueries({ queryKey: tripKeys.detail(id) });
       void qc.invalidateQueries({ queryKey: tripKeys.route(id) });
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.me });
     },
   });
 }
