@@ -26,7 +26,7 @@ export default function ConsentScreen() {
   const intervalDays = status?.interval_days ?? 30;
 
   async function handleSubmit() {
-    if (!dpdp) return;
+    if (!dpdp || !sim) return;
     setSubmitting(true);
     try {
       await submitConsents({ dpdp, sim_tracking: sim });
@@ -80,7 +80,8 @@ export default function ConsentScreen() {
             description="Allow my location to be tracked during active trips — including in the background and while my screen is locked, and via network/SIM-based location as a fallback when GPS is unavailable."
             value={sim}
             onValueChange={setSim}
-            variant="switch"
+            variant="checkbox"
+            required
           />
         </Card>
 
@@ -96,7 +97,7 @@ export default function ConsentScreen() {
             label="Agree & continue"
             onPress={handleSubmit}
             loading={submitting}
-            disabled={!dpdp}
+            disabled={!dpdp || !sim}
           />
           <Button label="Sign out" onPress={signOut} variant="ghost" />
         </View>
