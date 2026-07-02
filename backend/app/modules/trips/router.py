@@ -16,6 +16,7 @@ from app.modules.trips import service
 from app.modules.trips.models import Trip, TripStatus
 from app.modules.trips.places import places_client
 from app.modules.trips.schemas import (
+    DirectionsResult,
     DistanceResult,
     PingAccepted,
     PingBatchCreate,
@@ -130,6 +131,24 @@ def places_distance(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Distance is unavailable right now.",
+        )
+    return result
+
+
+@router.get("/places/directions", response_model=DirectionsResult)
+def places_directions(
+    origin_lat: float = Query(ge=-90, le=90),
+    origin_lng: float = Query(ge=-180, le=180),
+    dest_lat: float = Query(ge=-90, le=90),
+    dest_lng: float = Query(ge=-180, le=180),
+    mode: str = Query(default="driving", pattern="^(driving|walking|bicycling|transit)$"),
+    _: FieldEmployee = Depends(get_current_employee),
+):
+    result = places_client.directions(origin_lat, origin_lng, dest_lat, dest_lng, mode)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Route is unavailable right now.",
         )
     return result
 

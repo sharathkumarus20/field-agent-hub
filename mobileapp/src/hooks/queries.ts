@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { autocompletePlaces } from "@/src/api/places.api";
+import { autocompletePlaces, getDirections } from "@/src/api/places.api";
 import {
   createTrip,
   endTrip,
@@ -15,7 +15,7 @@ import {
   listMyTrips,
   startTrip,
 } from "@/src/api/trips.api";
-import type { TripCreateInput, TripLocation } from "@/src/types";
+import type { TravelMode, TripCreateInput, TripLocation } from "@/src/types";
 
 export const tripKeys = {
   all: ["trips"] as const,
@@ -67,6 +67,27 @@ export function usePlaceAutocomplete(
       autocompletePlaces(trimmed, sessionToken, origin, signal),
     enabled: trimmed.length >= 3,
     staleTime: 60_000,
+  });
+}
+
+// Road route (Directions) between the agent and the destination, used to draw
+// the actual travel route + distance/ETA before a trip starts. Only fires when
+// both endpoints are known.
+export function useDirections(
+  origin: { lat: number; lng: number } | null,
+  dest: { lat: number; lng: number } | null,
+  mode: TravelMode,
+  enabled = true,
+) {
+  const originKey = origin
+    ? `${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}`
+    : "none";
+  const destKey = dest ? `${dest.lat.toFixed(5)},${dest.lng.toFixed(5)}` : "none";
+  return useQuery({
+    queryKey: ["places", "directions", originKey, destKey, mode],
+    queryFn: () => getDirections(origin!, dest!, mode),
+    enabled: enabled && !!origin && !!dest,
+    staleTime: 5 * 60_000,
   });
 }
 

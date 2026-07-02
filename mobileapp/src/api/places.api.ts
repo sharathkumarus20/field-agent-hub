@@ -5,6 +5,7 @@
 
 import { apiRequest } from "@/src/api/client";
 import type {
+  DirectionsResult,
   DistanceResult,
   PlaceDetails,
   PlaceSuggestion,
@@ -45,6 +46,22 @@ export function getDistance(
   mode: TravelMode = "driving",
 ): Promise<DistanceResult> {
   return apiRequest<DistanceResult>("/places/distance", {
+    query: {
+      origin_lat: origin.lat,
+      origin_lng: origin.lng,
+      dest_lat: dest.lat,
+      dest_lng: dest.lng,
+      mode,
+    },
+  });
+}
+
+export function getDirections(
+  origin: { lat: number; lng: number },
+  dest: { lat: number; lng: number },
+  mode: TravelMode = "driving",
+): Promise<DirectionsResult> {
+  return apiRequest<DirectionsResult>("/places/directions", {
     query: {
       origin_lat: origin.lat,
       origin_lng: origin.lng,

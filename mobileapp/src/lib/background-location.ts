@@ -31,8 +31,8 @@ import type { PingInput } from "@/src/types";
 export const BACKGROUND_LOCATION_TASK = "fieldagent-background-location";
 const ACTIVE_TRIP_KEY = "fieldagent.activeTripId";
 
-const DISTANCE_INTERVAL_M = 25;
-const TIME_INTERVAL_MS = 8000;
+const DISTANCE_INTERVAL_M = 10;
+const TIME_INTERVAL_MS = 5000;
 
 interface LocationTaskData {
   locations?: Location.LocationObject[];

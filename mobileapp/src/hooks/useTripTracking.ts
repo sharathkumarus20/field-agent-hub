@@ -38,6 +38,11 @@ interface UseTripTrackingOptions {
   onError?: (message: string) => void;
 }
 
+interface LatLng {
+  lat: number;
+  lng: number;
+}
+
 interface TripTrackingState {
   tracking: boolean;
   lastFixAt: number | null;
@@ -45,6 +50,11 @@ interface TripTrackingState {
   // screen lock). False for the foreground watch fallback (web / Expo Go), which
   // only tracks while this screen is open.
   background: boolean;
+  // Latest live position from the foreground watch, for an immediately-moving
+  // map marker without waiting for the backend route to round-trip. Null in the
+  // durable background mode (the service posts pings out-of-process), where the
+  // map falls back to the latest server-side route point.
+  position: LatLng | null;
 }
 
 export function useTripTracking({
@@ -55,6 +65,7 @@ export function useTripTracking({
   const [tracking, setTracking] = useState(false);
   const [lastFixAt, setLastFixAt] = useState<number | null>(null);
   const [background, setBackground] = useState(false);
+  const [position, setPosition] = useState<LatLng | null>(null);
 
   const active = status === "ACTIVE";
   // Only a confirmed end of THIS trip should tear down its service.
@@ -75,11 +86,15 @@ export function useTripTracking({
       sub = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.High,
-          timeInterval: 8000,
-          distanceInterval: 15,
+          timeInterval: 5000,
+          distanceInterval: 10,
         },
         (loc) => {
           setLastFixAt(Date.now());
+          setPosition({
+            lat: loc.coords.latitude,
+            lng: loc.coords.longitude,
+          });
           sendPings(tripId, [
             {
               client_id: makePingId(),
@@ -190,7 +205,8 @@ export function useTripTracking({
     void stopBackgroundTrackingForTrip(tripId);
     setTracking(false);
     setBackground(false);
+    setPosition(null);
   }, [ended, tripId]);
 
-  return { tracking, lastFixAt, background };
+  return { tracking, lastFixAt, background, position };
 }

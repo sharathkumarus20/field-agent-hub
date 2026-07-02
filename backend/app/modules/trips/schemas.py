@@ -91,6 +91,21 @@ class DistanceResult(BaseModel):
     mode: str = "driving"
 
 
+class DirectionsPoint(BaseModel):
+    lat: float
+    lng: float
+
+
+class DirectionsResult(BaseModel):
+    # Decoded overview polyline (the actual road route) plus distance/ETA.
+    points: list[DirectionsPoint]
+    distance_text: str
+    distance_meters: int
+    duration_text: str
+    duration_seconds: int
+    mode: str = "driving"
+
+
 class ReverseGeocodeResult(BaseModel):
     # Best-effort: null when the address can't be resolved.
     formatted_address: str | None = None

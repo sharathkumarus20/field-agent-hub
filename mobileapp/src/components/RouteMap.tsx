@@ -1,12 +1,11 @@
 import { Feather } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import { useColors } from "@/hooks/useColors";
 import { GoogleRouteMap } from "@/src/components/GoogleRouteMap";
-import { env } from "@/src/lib/env";
-import { getMapProvider, makeProjector } from "@/src/lib/maps";
+import { makeProjector } from "@/src/lib/maps";
 import type { RouteResponse } from "@/src/types";
 
 export interface MapLatLng {
@@ -25,6 +24,12 @@ interface RouteMapProps {
    * "planned route" line is drawn between the two.
    */
   origin?: MapLatLng | null;
+  /** True while the trip is ACTIVE (drives the moving dot + camera follow). */
+  active?: boolean;
+  /** Freshest live GPS fix when the foreground watch is running (optional). */
+  livePosition?: MapLatLng | null;
+  /** Actual road route (decoded Directions polyline) to the destination. */
+  plannedRoute?: MapLatLng[] | null;
   height?: number;
 }
 
@@ -35,43 +40,34 @@ function isUntracked(type: string): boolean {
 /**
  * Trip route renderer.
  *
- * Chooses a map provider at runtime: when EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is
- * set (and on a native platform), the real Google Maps provider renders the
- * route; otherwise the self-contained SVG placeholder is used. Both preserve
- * tracked vs untracked styling, the destination pin / planned-route line, and
- * trip playback — see src/lib/maps.ts.
+ * On a device (native) it renders a real, interactive Google map via
+ * `react-native-maps` — which works in Expo Go without an API key and reads the
+ * production key from env at build time. On web (the Replit preview, which has
+ * no native map module) it falls back to the self-contained SVG placeholder.
+ * Both preserve tracked vs untracked styling, the destination pin, and trip
+ * playback.
  */
 export function RouteMap({
   route,
   playbackIndex,
   destination,
   origin,
+  active,
+  livePosition,
+  plannedRoute,
   height = 280,
 }: RouteMapProps) {
-  // If the Google Maps script can't authenticate/load on the device (bad or
-  // restricted key, billing off, Maps JS API not enabled, or network), we fall
-  // back to the SVG placeholder rather than showing Google's error page.
-  const [googleFailed, setGoogleFailed] = useState(false);
-
-  // A configuration change (e.g. the API key being set) should give the live
-  // map another chance instead of staying stuck on the placeholder.
-  const apiKey = env.googleMapsApiKey;
-  useEffect(() => {
-    setGoogleFailed(false);
-  }, [apiKey]);
-
-  // react-native-webview has no web build, so the real Google provider is only
-  // used on native platforms. The web preview always falls back to the SVG
-  // placeholder (full device/map flows require an Expo Go / device build).
-  if (getMapProvider() === "google" && Platform.OS !== "web" && !googleFailed) {
+  if (Platform.OS !== "web") {
     return (
       <GoogleRouteMap
         route={route}
         playbackIndex={playbackIndex}
         destination={destination}
         origin={origin}
+        active={active}
+        livePosition={livePosition}
+        plannedRoute={plannedRoute}
         height={height}
-        onError={() => setGoogleFailed(true)}
       />
     );
   }

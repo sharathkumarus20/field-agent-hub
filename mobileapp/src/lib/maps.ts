@@ -1,19 +1,9 @@
-// Pluggable map abstraction.
-//
-// The app renders routes through a provider chosen at runtime. Until a Google
-// Maps key is supplied (EXPO_PUBLIC_GOOGLE_MAPS_API_KEY), the "placeholder"
-// provider is used — a self-contained SVG route renderer that needs no API key
-// or native map SDK. When a key is present the abstraction reports "google",
-// letting a real provider be slotted in without touching call sites.
+// Projection helpers for the self-contained SVG placeholder map (used on web,
+// where there is no native map module). Coordinates are projected into a [0,1]
+// square so route points, segments, and pins share one frame of reference. The
+// real device map is native `react-native-maps` and needs no projection.
 
-import { env } from "@/src/lib/env";
 import type { RoutePoint } from "@/src/types";
-
-export type MapProvider = "google" | "placeholder";
-
-export function getMapProvider(): MapProvider {
-  return env.googleMapsApiKey ? "google" : "placeholder";
-}
 
 export interface ProjectedPoint {
   x: number;

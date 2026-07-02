@@ -24,10 +24,45 @@ _AUTOCOMPLETE_URL = "https://maps.googleapis.com/maps/api/place/autocomplete/jso
 _DETAILS_URL = "https://maps.googleapis.com/maps/api/place/details/json"
 _DISTANCE_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 _GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+_DIRECTIONS_URL = "https://maps.googleapis.com/maps/api/directions/json"
 _TIMEOUT_SECONDS = 5.0
 
-# Travel modes supported by the Google Distance Matrix API.
+# Travel modes supported by the Google Distance Matrix / Directions APIs.
 VALID_TRAVEL_MODES = ("driving", "walking", "bicycling", "transit")
+
+
+def _decode_polyline(encoded: str) -> list[dict]:
+    """Decode a Google "encoded polyline" string into ``[{lat, lng}, ...]``.
+
+    Implements Google's standard polyline algorithm using only the standard
+    library. Returns an empty list on malformed input rather than raising.
+    """
+    points: list[dict] = []
+    index = 0
+    lat = 0
+    lng = 0
+    length = len(encoded)
+    try:
+        while index < length:
+            for is_lat in (True, False):
+                shift = 0
+                result = 0
+                while True:
+                    byte = ord(encoded[index]) - 63
+                    index += 1
+                    result |= (byte & 0x1F) << shift
+                    shift += 5
+                    if byte < 0x20:
+                        break
+                delta = ~(result >> 1) if (result & 1) else (result >> 1)
+                if is_lat:
+                    lat += delta
+                else:
+                    lng += delta
+            points.append({"lat": lat / 1e5, "lng": lng / 1e5})
+    except (IndexError, ValueError):
+        return points
+    return points
 
 
 def _get_json(url: str, params: dict) -> dict | None:
@@ -190,6 +225,61 @@ class PlacesClient:
         distance = element.get("distance") or {}
         duration = element.get("duration") or {}
         return {
+            "distance_text": distance.get("text") or "",
+            "distance_meters": int(distance.get("value") or 0),
+            "duration_text": duration.get("text") or "",
+            "duration_seconds": int(duration.get("value") or 0),
+            "mode": travel_mode,
+        }
+
+    def directions(
+        self,
+        origin_lat: float,
+        origin_lng: float,
+        dest_lat: float,
+        dest_lng: float,
+        mode: str = "driving",
+    ) -> dict | None:
+        """Road route between two coordinates for a travel ``mode``.
+
+        Returns the decoded overview polyline (``points``) plus distance/ETA, so
+        the client can draw the actual driving route (like Google Maps) instead
+        of a straight line. ``None`` on any failure (unset key, network, no
+        route), letting the caller fall back to a straight planned line.
+        """
+        api_key = settings.google_maps_api_key
+        if not api_key:
+            return None
+
+        travel_mode = mode if mode in VALID_TRAVEL_MODES else "driving"
+        params = {
+            "origin": f"{origin_lat},{origin_lng}",
+            "destination": f"{dest_lat},{dest_lng}",
+            "key": api_key,
+            "mode": travel_mode,
+        }
+        if travel_mode == "transit":
+            params["departure_time"] = "now"
+
+        payload = _get_json(_DIRECTIONS_URL, params)
+        if not payload or payload.get("status") != "OK":
+            if payload:
+                logger.info("Directions returned status %s", payload.get("status"))
+            return None
+
+        routes = payload.get("routes") or []
+        if not routes:
+            return None
+        route = routes[0]
+        overview = (route.get("overview_polyline") or {}).get("points") or ""
+        points = _decode_polyline(overview) if overview else []
+
+        legs = route.get("legs") or []
+        leg = legs[0] if legs else {}
+        distance = leg.get("distance") or {}
+        duration = leg.get("duration") or {}
+        return {
+            "points": points,
             "distance_text": distance.get("text") or "",
             "distance_meters": int(distance.get("value") or 0),
             "duration_text": duration.get("text") or "",

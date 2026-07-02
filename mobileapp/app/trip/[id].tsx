@@ -18,6 +18,7 @@ import { Button } from "@/src/components/ui/Button";
 import { Card } from "@/src/components/ui/Card";
 import { LoadingScreen } from "@/src/components/ui/LoadingScreen";
 import {
+  useDirections,
   useEndTrip,
   useStartTrip,
   useTrip,
@@ -31,6 +32,7 @@ import {
   formatDateTime,
   formatTime,
   transportLabel,
+  transportTravelMode,
 } from "@/src/lib/format";
 import { getCurrentLocationOrNull, type LatLng } from "@/src/lib/location";
 
@@ -57,9 +59,9 @@ export default function TripDetailScreen() {
   const trip = useTrip(tripId, { refetchInterval: 0 });
   const isActive = trip.data?.status === "ACTIVE";
 
-  // Poll the route while tracking so the live path grows on screen.
+  // Poll the route while tracking so the live path grows on screen (~5s).
   const route = useTripRoute(tripId, {
-    refetchInterval: isActive ? 12000 : 0,
+    refetchInterval: isActive ? 5000 : 0,
   });
 
   const startTrip = useStartTrip(tripId);
@@ -88,6 +90,22 @@ export default function TripDetailScreen() {
       cancelled = true;
     };
   }, [isPlanned]);
+
+  // Trip destination coordinates (when known).
+  const destinationCoord =
+    trip.data?.destination_lat != null && trip.data?.destination_lng != null
+      ? { lat: trip.data.destination_lat, lng: trip.data.destination_lng }
+      : null;
+
+  // Real road route + distance/ETA to the destination, for the pre-start view.
+  // Mode mirrors Google Maps (walking / transit / driving) per transport.
+  const travelMode = transportTravelMode(trip.data?.mode_of_transport ?? "");
+  const directions = useDirections(
+    isPlanned ? origin : null,
+    isPlanned ? destinationCoord : null,
+    travelMode,
+    isPlanned,
+  );
 
   // Playback (for completed trips).
   const points = route.data?.points ?? [];
@@ -187,6 +205,11 @@ export default function TripDetailScreen() {
   const meta = TRIP_STATUS_META[data.status];
   const routeData = route.data ?? null;
 
+  // Live position drives the moving map dot + camera follow while active.
+  const livePosition = isActive ? tracking.position : null;
+  // The actual road route to draw before the trip starts.
+  const plannedRoute = isPlanned ? (directions.data?.points ?? null) : null;
+
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
@@ -228,13 +251,27 @@ export default function TripDetailScreen() {
         <RouteMap
           route={routeData}
           playbackIndex={playbackIndex}
-          destination={
-            data.destination_lat != null && data.destination_lng != null
-              ? { lat: data.destination_lat, lng: data.destination_lng }
-              : null
-          }
+          destination={destinationCoord}
           origin={isPlanned ? origin : null}
+          active={isActive}
+          livePosition={livePosition}
+          plannedRoute={plannedRoute}
         />
+
+        {isPlanned && directions.data ? (
+          <Card style={styles.metaCard}>
+            <View style={styles.metaGrid}>
+              <MetaItem
+                label="Route distance"
+                value={directions.data.distance_text || "—"}
+              />
+              <MetaItem
+                label="Estimated time"
+                value={directions.data.duration_text || "—"}
+              />
+            </View>
+          </Card>
+        ) : null}
 
         {isCompleted && points.length > 1 ? (
           <Card style={styles.playback}>

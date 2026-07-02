@@ -106,6 +106,21 @@ export interface DistanceResult {
   mode: TravelMode;
 }
 
+export interface DirectionsPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface DirectionsResult {
+  // Decoded overview polyline (the actual road route) plus distance/ETA.
+  points: DirectionsPoint[];
+  distance_text: string;
+  distance_meters: number;
+  duration_text: string;
+  duration_seconds: number;
+  mode: TravelMode;
+}
+
 export interface ReverseGeocodeResult {
   formatted_address: string | null;
 }

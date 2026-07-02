@@ -1,10 +1,15 @@
 import { Feather } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useRef } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
-import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import MapView, {
+  Marker,
+  Polyline,
+  PROVIDER_GOOGLE,
+  type LatLng as RNLatLng,
+  type Region,
+} from "react-native-maps";
 
 import { useColors } from "@/hooks/useColors";
-import { env } from "@/src/lib/env";
 import type { RouteResponse } from "@/src/types";
 
 interface MapLatLng {
@@ -20,346 +25,190 @@ interface GoogleRouteMapProps {
   destination?: MapLatLng | null;
   /** Agent's current position (pre-start), start of the planned-route line. */
   origin?: MapLatLng | null;
-  height?: number;
   /**
-   * Called when the Google Maps script fails to authenticate/load (bad or
-   * restricted key, billing disabled, Maps JS API not enabled, or network).
-   * The caller falls back to the SVG placeholder instead of showing Google's
-   * "Something went wrong" error page.
+   * True while the trip is ACTIVE. Drives the moving "current position" dot and
+   * makes the camera follow it (Google Maps navigation style). Follow works
+   * from any known current position — the freshest live fix when available, else
+   * the latest polled route point (native background-service mode has no direct
+   * live fix, so it relies on the ~5s route poll).
    */
-  onError?: () => void;
+  active?: boolean;
+  /**
+   * Freshest live GPS fix, when the foreground watch is running. Optional — the
+   * moving dot falls back to the latest route point when this is null.
+   */
+  livePosition?: MapLatLng | null;
+  /**
+   * The actual road route (decoded Directions polyline) from the agent to the
+   * destination, drawn as a dashed planned line before the trip starts. When
+   * absent, a straight line to the destination is used as a fallback.
+   */
+  plannedRoute?: MapLatLng[] | null;
+  height?: number;
+}
+
+function toCoord(p: MapLatLng): RNLatLng {
+  return { latitude: p.lat, longitude: p.lng };
 }
 
 function isUntracked(type: string): boolean {
   return /untrack|gap/i.test(type);
 }
 
-interface MapColors {
-  tracked: string;
-  untracked: string;
-  start: string;
-  end: string;
-  playback: string;
-  background: string;
+// A region that frames every supplied coordinate with a little padding.
+function regionFor(coords: RNLatLng[]): Region | null {
+  if (coords.length === 0) return null;
+  let minLat = coords[0].latitude;
+  let maxLat = coords[0].latitude;
+  let minLng = coords[0].longitude;
+  let maxLng = coords[0].longitude;
+  for (const c of coords) {
+    minLat = Math.min(minLat, c.latitude);
+    maxLat = Math.max(maxLat, c.latitude);
+    minLng = Math.min(minLng, c.longitude);
+    maxLng = Math.max(maxLng, c.longitude);
+  }
+  return {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta: Math.max((maxLat - minLat) * 1.5, 0.01),
+    longitudeDelta: Math.max((maxLng - minLng) * 1.5, 0.01),
+  };
 }
 
-/**
- * Builds the self-contained HTML document that renders the route with the
- * Google Maps JavaScript API. All geometry is real lat/lng (no projection):
- * tracked legs are solid, untracked legs (GPS gaps) are dashed amber, and a
- * playback marker can be moved by calling `window.setPlayback(index)` via the
- * WebView's `injectJavaScript`.
- *
- * The API key is interpolated from env only — never hardcoded.
- */
-function buildHtml(
-  route: RouteResponse | null,
-  apiKey: string,
-  colors: MapColors,
-  initialIndex: number,
-  destination: MapLatLng | null,
-  origin: MapLatLng | null,
-): string {
-  const points = (route?.points ?? []).map((p) => ({ lat: p.lat, lng: p.lng }));
-  const segments = (route?.segments ?? []).map((seg) => ({
-    start: { lat: seg.start.lat, lng: seg.start.lng },
-    end: { lat: seg.end.lat, lng: seg.end.lng },
-    untracked: isUntracked(seg.type),
-  }));
-
-  const payload = JSON.stringify({
-    points,
-    segments,
-    colors,
-    initialIndex,
-    destination,
-    origin,
-  });
-  const scriptSrc = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
-    apiKey,
-  )}&callback=initRouteMap`;
-
-  return `<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <style>
-      html, body, #map { height: 100%; margin: 0; padding: 0; }
-      #map { background: ${colors.background}; }
-    </style>
-  </head>
-  <body>
-    <div id="map"></div>
-    <script>
-      var DATA = ${payload};
-      var map = null;
-      var playbackMarker = null;
-      var errorReported = false;
-
-      function reportMapError() {
-        if (errorReported) return;
-        errorReported = true;
-        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-          window.ReactNativeWebView.postMessage('map-error');
-        }
-      }
-      // Google calls this global when the API key is rejected (invalid or
-      // referer/app-restricted key, billing disabled, or the Maps JS API not
-      // enabled) — the exact cause of the "Something went wrong" screen.
-      window.gm_authFailure = reportMapError;
-      // Safety net: if the script never loads or initRouteMap never runs, bail
-      // out so the RN side can swap in the SVG placeholder.
-      setTimeout(function () { if (!map) reportMapError(); }, 8000);
-
-      function makeDot(color, scale) {
-        return {
-          path: google.maps.SymbolPath.CIRCLE,
-          fillColor: color,
-          fillOpacity: 1,
-          strokeColor: '#ffffff',
-          strokeWeight: 2,
-          scale: scale,
-        };
-      }
-
-      function drawRoute() {
-        var bounds = new google.maps.LatLngBounds();
-        DATA.points.forEach(function (p) { bounds.extend(p); });
-
-        if (DATA.segments.length > 0) {
-          DATA.segments.forEach(function (seg) {
-            bounds.extend(seg.start);
-            bounds.extend(seg.end);
-            if (seg.untracked) {
-              new google.maps.Polyline({
-                path: [seg.start, seg.end],
-                map: map,
-                strokeOpacity: 0,
-                icons: [{
-                  icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: DATA.colors.untracked, scale: 3 },
-                  offset: '0',
-                  repeat: '16px',
-                }],
-              });
-            } else {
-              new google.maps.Polyline({
-                path: [seg.start, seg.end],
-                map: map,
-                strokeColor: DATA.colors.tracked,
-                strokeOpacity: 1,
-                strokeWeight: 5,
-              });
-            }
-          });
-        } else if (DATA.points.length > 1) {
-          new google.maps.Polyline({
-            path: DATA.points,
-            map: map,
-            strokeColor: DATA.colors.tracked,
-            strokeOpacity: 1,
-            strokeWeight: 5,
-          });
-        }
-
-        if (DATA.points.length > 0) {
-          new google.maps.Marker({
-            position: DATA.points[0],
-            map: map,
-            icon: makeDot(DATA.colors.start, 7),
-            zIndex: 2,
-          });
-          new google.maps.Marker({
-            position: DATA.points[DATA.points.length - 1],
-            map: map,
-            icon: makeDot(DATA.colors.end, 7),
-            zIndex: 2,
-          });
-        }
-
-        // Origin (current position) marker — shown before any GPS points.
-        if (DATA.origin && DATA.points.length === 0) {
-          bounds.extend(DATA.origin);
-          new google.maps.Marker({
-            position: DATA.origin,
-            map: map,
-            icon: makeDot(DATA.colors.playback, 7),
-            zIndex: 2,
-          });
-        }
-
-        // Destination pin + dashed "planned route" leg from the latest known
-        // position (last GPS point, else the origin).
-        if (DATA.destination) {
-          bounds.extend(DATA.destination);
-          new google.maps.Marker({
-            position: DATA.destination,
-            map: map,
-            zIndex: 2,
-          });
-          var plannedFrom = DATA.points.length > 0
-            ? DATA.points[DATA.points.length - 1]
-            : DATA.origin;
-          if (plannedFrom) {
-            new google.maps.Polyline({
-              path: [plannedFrom, DATA.destination],
-              map: map,
-              strokeOpacity: 0,
-              icons: [{
-                icon: { path: google.maps.SymbolPath.CIRCLE, strokeOpacity: 1, strokeColor: DATA.colors.playback, fillColor: DATA.colors.playback, fillOpacity: 1, scale: 3 },
-                offset: '0',
-                repeat: '14px',
-              }],
-            });
-          }
-        }
-
-        var focusPoints = DATA.points.length
-          + (DATA.destination ? 1 : 0)
-          + (DATA.origin && DATA.points.length === 0 ? 1 : 0);
-        if (focusPoints === 1) {
-          var only = DATA.points[0] || DATA.destination || DATA.origin;
-          map.setCenter(only);
-          map.setZoom(15);
-        } else if (focusPoints > 1) {
-          map.fitBounds(bounds, 48);
-        }
-
-        setPlayback(DATA.initialIndex);
-      }
-
-      window.setPlayback = function (index) {
-        if (!map) return;
-        if (index == null || index < 0 || index >= DATA.points.length) {
-          if (playbackMarker) { playbackMarker.setMap(null); playbackMarker = null; }
-          return;
-        }
-        var pos = DATA.points[index];
-        if (!playbackMarker) {
-          playbackMarker = new google.maps.Marker({
-            position: pos,
-            map: map,
-            icon: makeDot(DATA.colors.playback, 6),
-            zIndex: 3,
-          });
-        } else {
-          playbackMarker.setPosition(pos);
-        }
-      };
-
-      window.initRouteMap = function () {
-        var center = DATA.points.length > 0 ? DATA.points[0] : { lat: 0, lng: 0 };
-        map = new google.maps.Map(document.getElementById('map'), {
-          center: center,
-          zoom: 13,
-          disableDefaultUI: true,
-          zoomControl: true,
-          gestureHandling: 'greedy',
-          clickableIcons: false,
-        });
-        drawRoute();
-        // Signal readiness only once the map exists and the route is drawn, so
-        // the RN side can flush the latest playback index. onLoadEnd is too
-        // early: the Google Maps script loads asynchronously, so the map is
-        // still null when the HTML document finishes loading.
-        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-          window.ReactNativeWebView.postMessage('map-ready');
-        }
-      };
-    </script>
-    <script async defer src="${scriptSrc}" onerror="reportMapError()"></script>
-  </body>
-</html>`;
-}
+// Centre of India — a sensible neutral fallback when nothing is known yet.
+const FALLBACK_REGION: Region = {
+  latitude: 20.5937,
+  longitude: 78.9629,
+  latitudeDelta: 20,
+  longitudeDelta: 20,
+};
 
 /**
- * Real Google Maps route renderer (used when EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is
- * set). Renders the Google Maps JavaScript API inside a WebView so the same
- * implementation works on a device without a native map SDK or config plugin.
- * Tracked vs untracked styling and trip playback mirror the placeholder map.
+ * Native route renderer backed by `react-native-maps` (Google provider).
  *
- * Native platforms only: react-native-webview has no web build, so on the web
- * preview the placeholder map is used instead (see RouteMap / getMapProvider).
+ * Renders a real, interactive map on the device: the traveled path (tracked
+ * solid / untracked dashed), the planned road route to the destination, start
+ * and destination pins, and a live "current position" dot. During an active
+ * trip the camera follows the live position; otherwise the map frames the whole
+ * route.
+ *
+ * Native only — `react-native-maps` has no web build, so the web preview uses
+ * the SVG placeholder (see RouteMap and GoogleRouteMap.web.tsx).
  */
 export function GoogleRouteMap({
   route,
   playbackIndex,
   destination,
   origin,
+  active,
+  livePosition,
+  plannedRoute,
   height = 280,
-  onError,
 }: GoogleRouteMapProps) {
   const colors = useColors();
-  const webRef = useRef<WebView>(null);
-  const readyRef = useRef(false);
+  const mapRef = useRef<MapView>(null);
+  const [ready, setReady] = useState(false);
+  // Custom markers must render their view once before we can freeze redraws.
+  const [tracksView, setTracksView] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setTracksView(false), 1200);
+    return () => clearTimeout(t);
+  }, []);
 
-  const hasContent =
-    (route != null && route.points.length > 0) || destination != null || origin != null;
+  const points = useMemo(() => route?.points ?? [], [route]);
+  const pointCoords = useMemo(() => points.map(toCoord), [points]);
 
-  const mapColors = useMemo<MapColors>(
-    () => ({
-      tracked: colors.tracked,
-      untracked: colors.untracked,
-      start: colors.success,
-      end: colors.destructive,
-      playback: colors.primary,
-      background: colors.muted,
-    }),
-    [colors],
-  );
-
-  const html = useMemo(
+  const segments = useMemo(() => route?.segments ?? [], [route]);
+  const trackedSegs = useMemo(
     () =>
-      hasContent
-        ? buildHtml(
-            route,
-            env.googleMapsApiKey,
-            mapColors,
-            playbackIndex ?? -1,
-            destination ?? null,
-            origin ?? null,
-          )
-        : null,
-    // playbackIndex intentionally excluded: it is pushed via injectJavaScript so
-    // the map is not rebuilt (and tiles not reloaded) on every playback step.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [route, mapColors, hasContent, destination, origin],
+      segments
+        .filter((s) => !isUntracked(s.type))
+        .map((s) => [toCoord(s.start), toCoord(s.end)]),
+    [segments],
+  );
+  const untrackedSegs = useMemo(
+    () =>
+      segments
+        .filter((s) => isUntracked(s.type))
+        .map((s) => [toCoord(s.start), toCoord(s.end)]),
+    [segments],
   );
 
-  useEffect(() => {
-    readyRef.current = false;
-  }, [html]);
+  // Planned route: the real road polyline when available, else a straight line
+  // from the latest known position (last GPS point, else origin) to the pin.
+  const plannedCoords = useMemo(() => {
+    if (plannedRoute && plannedRoute.length > 1) return plannedRoute.map(toCoord);
+    const from = points.length > 0 ? points[points.length - 1] : origin;
+    if (from && destination) return [toCoord(from), toCoord(destination)];
+    return [];
+  }, [plannedRoute, points, origin, destination]);
 
-  useEffect(() => {
-    if (!readyRef.current || !webRef.current) return;
-    const idx = playbackIndex ?? -1;
-    webRef.current.injectJavaScript(
-      `window.setPlayback && window.setPlayback(${idx}); true;`,
-    );
-  }, [playbackIndex]);
+  // Current position marker: freshest live fix, else the playback index, else
+  // the last recorded point.
+  const currentCoord = useMemo<RNLatLng | null>(() => {
+    if (livePosition) return toCoord(livePosition);
+    if (
+      playbackIndex != null &&
+      playbackIndex >= 0 &&
+      playbackIndex < pointCoords.length
+    ) {
+      return pointCoords[playbackIndex];
+    }
+    if (pointCoords.length > 0) return pointCoords[pointCoords.length - 1];
+    return null;
+  }, [livePosition, playbackIndex, pointCoords]);
 
-  if (!html) {
-    return (
-      <View
-        style={[
-          styles.container,
-          {
-            height,
-            backgroundColor: colors.muted,
-            borderColor: colors.border,
-            borderRadius: colors.radius + 4,
-          },
-        ]}
-      >
-        <View style={styles.empty} pointerEvents="none">
-          <Feather name="map-pin" size={28} color={colors.mutedForeground} />
-          <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-            No location points yet
-          </Text>
-        </View>
-      </View>
+  // Follow the current position while the trip is active, from whatever source
+  // is available (live fix or the latest polled route point).
+  const following = active === true && currentCoord != null;
+
+  // Coordinates the map should frame when not following the live position.
+  const fitCoords = useMemo(() => {
+    const cs = [...pointCoords, ...plannedCoords];
+    if (destination) cs.push(toCoord(destination));
+    if (origin) cs.push(toCoord(origin));
+    return cs;
+  }, [pointCoords, plannedCoords, destination, origin]);
+
+  const initialRegion = useMemo(
+    () => regionFor(fitCoords) ?? (currentCoord ? null : FALLBACK_REGION),
+    // Compute once for the initial mount only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const fitKey = fitCoords
+    .map((c) => `${c.latitude.toFixed(4)},${c.longitude.toFixed(4)}`)
+    .join("|");
+
+  // Frame the whole planned/traveled route whenever it changes and we are not
+  // actively following a live position.
+  useEffect(() => {
+    if (!ready || following) return;
+    if (fitCoords.length >= 2) {
+      mapRef.current?.fitToCoordinates(fitCoords, {
+        edgePadding: { top: 64, right: 64, bottom: 64, left: 64 },
+        animated: true,
+      });
+    } else if (fitCoords.length === 1) {
+      mapRef.current?.animateCamera({ center: fitCoords[0], zoom: 15 });
+    }
+  }, [ready, following, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Follow the live position (navigation style) while tracking is active.
+  const liveLat = following ? currentCoord?.latitude : undefined;
+  const liveLng = following ? currentCoord?.longitude : undefined;
+  useEffect(() => {
+    if (!ready || !following || liveLat == null || liveLng == null) return;
+    mapRef.current?.animateCamera(
+      { center: { latitude: liveLat, longitude: liveLng }, zoom: 16 },
+      { duration: 700 },
     );
-  }
+  }, [ready, following, liveLat, liveLng]);
+
+  const showCurrent =
+    currentCoord != null && (active === true || pointCoords.length > 0);
 
   return (
     <View
@@ -373,42 +222,112 @@ export function GoogleRouteMap({
         },
       ]}
     >
-      <WebView
-        ref={webRef}
-        originWhitelist={["*"]}
-        source={{ html }}
-        style={styles.webview}
-        javaScriptEnabled
-        domStorageEnabled
-        scrollEnabled={false}
-        androidLayerType={Platform.OS === "android" ? "hardware" : undefined}
-        onMessage={(event: WebViewMessageEvent) => {
-          // The Google Maps script failed to authenticate/load — fall back to
-          // the SVG placeholder instead of Google's "Something went wrong" page.
-          if (event.nativeEvent.data === "map-error") {
-            onError?.();
-            return;
-          }
-          // The page posts "map-ready" only after the Google Maps script has
-          // loaded and the route is drawn — the reliable moment to push the
-          // current playback position (onLoadEnd is too early; see initRouteMap).
-          if (event.nativeEvent.data === "map-ready") {
-            readyRef.current = true;
-            const idx = playbackIndex ?? -1;
-            webRef.current?.injectJavaScript(
-              `window.setPlayback && window.setPlayback(${idx}); true;`,
-            );
-          }
-        }}
-        onError={() => onError?.()}
-        onHttpError={() => onError?.()}
-      />
+      <MapView
+        ref={mapRef}
+        provider={PROVIDER_GOOGLE}
+        style={StyleSheet.absoluteFill}
+        initialRegion={initialRegion ?? FALLBACK_REGION}
+        onMapReady={() => setReady(true)}
+        showsUserLocation={false}
+        showsMyLocationButton={false}
+        toolbarEnabled={false}
+        loadingEnabled
+        loadingBackgroundColor={colors.muted}
+      >
+        {/* Planned route to the destination (dashed). */}
+        {plannedCoords.length >= 2 ? (
+          <Polyline
+            coordinates={plannedCoords}
+            strokeColor={colors.primary}
+            strokeWidth={4}
+            lineDashPattern={[2, 10]}
+          />
+        ) : null}
+
+        {/* Traveled path — tracked (solid) and untracked (dashed amber) legs. */}
+        {trackedSegs.map((seg, i) => (
+          <Polyline
+            key={`t${i}`}
+            coordinates={seg}
+            strokeColor={colors.tracked}
+            strokeWidth={5}
+          />
+        ))}
+        {untrackedSegs.map((seg, i) => (
+          <Polyline
+            key={`u${i}`}
+            coordinates={seg}
+            strokeColor={colors.untracked}
+            strokeWidth={4}
+            lineDashPattern={[8, 8]}
+          />
+        ))}
+
+        {/* Before segments exist, connect raw points so a nascent trip shows. */}
+        {trackedSegs.length === 0 &&
+        untrackedSegs.length === 0 &&
+        pointCoords.length > 1 ? (
+          <Polyline
+            coordinates={pointCoords}
+            strokeColor={colors.tracked}
+            strokeWidth={5}
+          />
+        ) : null}
+
+        {/* Start pin (once a trip has GPS points). */}
+        {pointCoords.length > 0 ? (
+          <Marker
+            coordinate={pointCoords[0]}
+            pinColor={colors.success}
+            title="Start"
+          />
+        ) : null}
+
+        {/* Origin ("You") pin before the trip has any points. */}
+        {origin && pointCoords.length === 0 ? (
+          <Marker
+            coordinate={toCoord(origin)}
+            pinColor={colors.primary}
+            title="You"
+          />
+        ) : null}
+
+        {/* Destination pin. */}
+        {destination ? (
+          <Marker
+            coordinate={toCoord(destination)}
+            pinColor={colors.destructive}
+            title="Destination"
+          />
+        ) : null}
+
+        {/* Live / current position dot. */}
+        {showCurrent && currentCoord ? (
+          <Marker
+            coordinate={currentCoord}
+            anchor={{ x: 0.5, y: 0.5 }}
+            flat
+            tracksViewChanges={tracksView}
+            zIndex={5}
+          >
+            <View style={[styles.liveOuter, { borderColor: colors.primary }]}>
+              <View style={[styles.liveInner, { backgroundColor: colors.primary }]} />
+            </View>
+          </Marker>
+        ) : null}
+      </MapView>
+
       <View
-        style={[styles.providerTag, { backgroundColor: colors.card, borderColor: colors.border }]}
+        style={[
+          styles.providerTag,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
         pointerEvents="none"
       >
         <Feather name="map" size={12} color={colors.mutedForeground} />
-        <Text style={[styles.providerText, { color: colors.mutedForeground }]}>Map</Text>
+        <Text style={[styles.providerText, { color: colors.mutedForeground }]}>
+          {following ? "Live" : "Map"}
+        </Text>
       </View>
     </View>
   );
@@ -416,14 +335,16 @@ export function GoogleRouteMap({
 
 const styles = StyleSheet.create({
   container: { width: "100%", overflow: "hidden", borderWidth: 1 },
-  webview: { flex: 1, backgroundColor: "transparent" },
-  empty: {
-    ...StyleSheet.absoluteFillObject,
+  liveOuter: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 3,
+    backgroundColor: "#ffffff",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
   },
-  emptyText: { fontFamily: "Inter_500Medium", fontSize: 14 },
+  liveInner: { width: 10, height: 10, borderRadius: 5 },
   providerTag: {
     position: "absolute",
     top: 10,
