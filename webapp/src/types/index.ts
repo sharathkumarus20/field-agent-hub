@@ -73,9 +73,12 @@ export interface RouteResponse {
   segments: RouteSegment[];
   point_count: number;
   untracked_segment_count: number;
+  // Actual distance travelled (tracked + untracked, from GPS pings).
   total_distance_km: number;
   tracked_distance_km: number;
   untracked_distance_km: number;
+  // Google route distance between start and destination (null when unavailable).
+  planned_distance_km: number | null;
 }
 
 export interface DashboardSummary {

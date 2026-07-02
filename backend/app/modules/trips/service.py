@@ -9,9 +9,69 @@ from app.core.config import settings
 from app.db.base import utcnow
 from app.modules.trips.geocoding import geocoding_client
 from app.modules.trips.models import TrackingPing, Trip, TripStatus
+from app.modules.trips.places import places_client
 from app.modules.trips.route_builder import build_route
 from app.modules.trips.schemas import PingCreate, TripCreate
 from app.modules.users.models import FieldEmployee
+
+
+def _travel_mode(mode_of_transport: str) -> str:
+    """Map a stored transport type to a Google travel mode (mirrors the
+    client's ``transportTravelMode``)."""
+    normalized = (mode_of_transport or "").strip().upper()
+    if normalized == "WALKING":
+        return "walking"
+    if normalized in ("BUS", "METRO"):
+        return "transit"
+    # 2/3/4-wheeler and anything unknown → road driving estimate.
+    return "driving"
+
+
+# Memoize the Google planned distance per trip so the web admin's 5s polling of
+# an ACTIVE trip does not re-hit the Distance Matrix API on every refresh. The
+# start/destination coordinates don't change once set, so the signature (below)
+# only changes when they do — keeping the value correct while avoiding repeat
+# external calls. Both hits and misses are cached (a miss for a fixed
+# start/dest/mode won't turn into a hit on retry), so degraded API conditions
+# don't cause per-poll call churn.
+_planned_distance_cache: dict[str, float | None] = {}
+
+
+def _planned_distance_km(trip: Trip, fallback_start: dict | None) -> float | None:
+    """Google route distance (km) between the trip's start and destination.
+
+    Best-effort: returns ``None`` when coordinates or the Maps key are
+    unavailable (or Google returns no route), so callers degrade gracefully.
+    """
+    start_lat = trip.start_lat
+    start_lng = trip.start_lng
+    # A trip may have started without a GPS fix; fall back to the first ping.
+    if (start_lat is None or start_lng is None) and fallback_start is not None:
+        start_lat = fallback_start.get("lat")
+        start_lng = fallback_start.get("lng")
+
+    if (
+        start_lat is None
+        or start_lng is None
+        or trip.destination_lat is None
+        or trip.destination_lng is None
+    ):
+        return None
+
+    mode = _travel_mode(trip.mode_of_transport)
+    signature = (
+        f"{trip.id}:{start_lat:.5f},{start_lng:.5f}:"
+        f"{trip.destination_lat:.5f},{trip.destination_lng:.5f}:{mode}"
+    )
+    if signature in _planned_distance_cache:
+        return _planned_distance_cache[signature]
+
+    result = places_client.distance(
+        start_lat, start_lng, trip.destination_lat, trip.destination_lng, mode
+    )
+    km = round(result["distance_meters"] / 1000, 4) if result else None
+    _planned_distance_cache[signature] = km
+    return km
 
 
 def create_trip(db: Session, employee_id: str, data: TripCreate) -> Trip:
@@ -194,4 +254,6 @@ def get_route(db: Session, trip_id: str) -> dict:
         gap_meters=settings.untracked_gap_meters,
     )
     route["trip_id"] = trip.id
+    first_point = route["points"][0] if route["points"] else None
+    route["planned_distance_km"] = _planned_distance_km(trip, first_point)
     return route

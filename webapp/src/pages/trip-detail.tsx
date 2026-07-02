@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Slider } from "@/components/ui/slider";
-import { ArrowLeft, Play, Pause, Route as RouteIcon, MapPin, Clock, Gauge } from "lucide-react";
+import { ArrowLeft, Play, Pause, Route as RouteIcon, MapPin, Clock, Gauge, Navigation } from "lucide-react";
 import { MapView, type LatLng, type MapMarker, type MapPolyline } from "@/lib/map";
 import { format } from "date-fns";
 
@@ -158,7 +158,18 @@ export default function TripDetail() {
                 <div className="text-sm text-muted-foreground flex items-center gap-2">
                   <RouteIcon className="w-4 h-4" /> Total Distance
                 </div>
-                <div className="text-xl font-bold">{routeData?.total_distance_km.toFixed(2) || "0.00"} km</div>
+                <div className="text-xl font-bold">
+                  {routeData?.planned_distance_km != null
+                    ? `${routeData.planned_distance_km.toFixed(2)} km`
+                    : "—"}
+                </div>
+                <p className="text-xs text-muted-foreground">Route distance from start to destination</p>
+              </div>
+              <div className="space-y-1">
+                <div className="text-sm text-muted-foreground flex items-center gap-2">
+                  <Navigation className="w-4 h-4" /> Actual Distance Travelled
+                </div>
+                <div className="text-lg font-medium">{routeData?.total_distance_km.toFixed(2) || "0.00"} km</div>
               </div>
               <div className="space-y-1">
                 <div className="text-sm text-muted-foreground flex items-center gap-2">

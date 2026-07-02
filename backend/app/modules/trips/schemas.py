@@ -133,6 +133,10 @@ class RouteResponse(BaseModel):
     segments: list[RouteSegment]
     point_count: int
     untracked_segment_count: int
+    # Actual distance travelled (tracked + untracked, from GPS pings).
     total_distance_km: float
     tracked_distance_km: float
     untracked_distance_km: float
+    # Google route distance between the trip's start and destination
+    # (best-effort; null when coordinates or the Maps key are unavailable).
+    planned_distance_km: float | None = None
