@@ -15,7 +15,9 @@ class AdminSignupRequest(BaseModel):
 class AdminCreateRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=8, max_length=128)
+    # Optional: when omitted the backend generates a temporary password and
+    # returns it once so the creating admin can share it with the new admin.
+    password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class AdminLoginRequest(BaseModel):
@@ -29,6 +31,12 @@ class AdminRead(BaseModel):
     id: str
     email: EmailStr
     full_name: str
+
+
+class AdminCreatedResponse(AdminRead):
+    # Present only when the backend auto-generated the password (i.e. the
+    # request omitted one). Shown to the creating admin a single time.
+    temporary_password: str | None = None
 
 
 class TokenResponse(BaseModel):

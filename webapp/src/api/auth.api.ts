@@ -1,6 +1,7 @@
 import { apiRequest } from "@/api/client";
 import type {
   Admin,
+  AdminCreated,
   AdminCreateInput,
   AdminLoginInput,
   AdminSignupInput,
@@ -17,8 +18,8 @@ export function adminSignup(input: AdminSignupInput): Promise<TokenResponse> {
 
 // Provision an additional admin. Requires an authenticated admin session
 // (the backend rejects this when not called by an existing admin).
-export function createAdmin(input: AdminCreateInput): Promise<Admin> {
-  return apiRequest<Admin>("/auth/admins", {
+export function createAdmin(input: AdminCreateInput): Promise<AdminCreated> {
+  return apiRequest<AdminCreated>("/auth/admins", {
     method: "POST",
     body: input,
   });

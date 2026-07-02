@@ -134,7 +134,11 @@ export interface AdminLoginInput {
 export interface AdminCreateInput {
   email: string;
   full_name: string;
-  password: string;
+}
+
+export interface AdminCreated extends Admin {
+  // Present only when the backend generated a temporary password. Shown once.
+  temporary_password?: string | null;
 }
 
 export interface BranchInput {

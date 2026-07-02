@@ -47,11 +47,19 @@ def signup_admin(db: Session, email: str, full_name: str, password: str) -> Admi
     return admin
 
 
-def create_admin(db: Session, email: str, full_name: str, password: str) -> Admin:
+def create_admin(
+    db: Session,
+    email: str,
+    full_name: str,
+    password: str | None = None,
+) -> tuple[Admin, str | None]:
     # Provision an additional administrator. Unlike signup_admin this has no
     # bootstrap restriction: it is reachable only by an already-authenticated
     # admin (enforced at the route layer), so it is the supported way to add
     # more admins once the first one exists.
+    #
+    # When no password is supplied we generate a temporary one and return it so
+    # the creating admin can pass it on; it is never persisted in plaintext.
     email = email.lower().strip()
     existing = db.scalar(select(Admin).where(Admin.email == email))
     if existing is not None:
@@ -59,13 +67,17 @@ def create_admin(db: Session, email: str, full_name: str, password: str) -> Admi
             status_code=status.HTTP_409_CONFLICT,
             detail="An admin with this email already exists",
         )
+    generated: str | None = None
+    if not password:
+        generated = secrets.token_urlsafe(9)
+        password = generated
     admin = Admin(
         email=email, full_name=full_name.strip(), hashed_password=hash_password(password)
     )
     db.add(admin)
     db.commit()
     db.refresh(admin)
-    return admin
+    return admin, generated
 
 
 def authenticate_admin(db: Session, email: str, password: str) -> Admin:

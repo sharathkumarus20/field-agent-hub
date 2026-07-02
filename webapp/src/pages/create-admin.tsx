@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { UserPlus } from "lucide-react";
+import { UserPlus, KeyRound, Copy, Check } from "lucide-react";
 
 // Provision an additional administrator. Reachable only from inside the
 // authenticated admin area; the backend enforces that the caller is an
@@ -22,10 +22,12 @@ import { UserPlus } from "lucide-react";
 export default function CreateAdmin() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // After a successful create with a generated password, show it once so the
+  // creating admin can share it with the new admin.
+  const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
@@ -33,23 +35,18 @@ export default function CreateAdmin() {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
     setIsLoading(true);
     try {
-      await createAdmin({ full_name: fullName, email, password });
-      toast({
-        title: "Admin created",
-        description: `${email} can now sign in with the password you set.`,
-      });
-      setLocation("/dashboard");
+      const admin = await createAdmin({ full_name: fullName, email });
+      if (admin.temporary_password) {
+        setCreated({ email: admin.email, password: admin.temporary_password });
+      } else {
+        toast({
+          title: "Admin created",
+          description: `${admin.email} can now sign in.`,
+        });
+        setLocation("/dashboard");
+      }
     } catch (err: any) {
       if (err instanceof ApiError && err.status === 409) {
         setError("An admin with this email already exists.");
@@ -64,6 +61,81 @@ export default function CreateAdmin() {
       setIsLoading(false);
     }
   };
+
+  const handleCopy = async () => {
+    if (!created) return;
+    try {
+      await navigator.clipboard.writeText(created.password);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast({ title: "Couldn't copy", description: "Copy the password manually.", variant: "destructive" });
+    }
+  };
+
+  if (created) {
+    return (
+      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-2xl">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Administrators</h2>
+          <p className="text-muted-foreground">
+            Provision a new administrator account for the operations console.
+          </p>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <div className="w-10 h-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center mb-2">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <CardTitle>Admin created</CardTitle>
+            <CardDescription>
+              Share this temporary password with <strong>{created.email}</strong>. It won't
+              be shown again — they can change it after signing in.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Label>Temporary password</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                readOnly
+                value={created.password}
+                className="font-mono"
+                data-testid="text-temp-password"
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={handleCopy}
+                aria-label="Copy password"
+                data-testid="button-copy-password"
+              >
+                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              </Button>
+            </div>
+          </CardContent>
+          <CardFooter className="border-t pt-4 gap-2">
+            <Button onClick={() => setLocation("/dashboard")} data-testid="button-done">
+              Done
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCreated(null);
+                setFullName("");
+                setEmail("");
+              }}
+              data-testid="button-create-another"
+            >
+              Create another
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-2xl">
@@ -81,8 +153,7 @@ export default function CreateAdmin() {
           </div>
           <CardTitle>Create Admin</CardTitle>
           <CardDescription>
-            The new admin will be able to sign in immediately with these
-            credentials.
+            A temporary password will be generated for the new admin to sign in with.
           </CardDescription>
         </CardHeader>
         <form onSubmit={handleSubmit}>
@@ -117,30 +188,6 @@ export default function CreateAdmin() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 data-testid="input-email"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={8}
-                data-testid="input-password"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="confirmPassword">Confirm Password</Label>
-              <Input
-                id="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                minLength={8}
-                data-testid="input-confirm-password"
               />
             </div>
           </CardContent>

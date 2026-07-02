@@ -10,9 +10,9 @@ from app.deps import get_current_admin
 from app.modules.auth import service
 from app.modules.auth.models import Admin
 from app.modules.auth.schemas import (
+    AdminCreatedResponse,
     AdminCreateRequest,
     AdminLoginRequest,
-    AdminRead,
     AdminSignupRequest,
     EmployeeAuthResponse,
     OtpRequestRequest,
@@ -40,15 +40,23 @@ def admin_signup(payload: AdminSignupRequest, db: Session = Depends(get_db)):
 
 
 @router.post(
-    "/admins", response_model=AdminRead, status_code=status.HTTP_201_CREATED
+    "/admins",
+    response_model=AdminCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
 )
 def create_admin(
     payload: AdminCreateRequest,
     _: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    return service.create_admin(
+    admin, temporary_password = service.create_admin(
         db, payload.email, payload.full_name, payload.password
+    )
+    return AdminCreatedResponse(
+        id=admin.id,
+        email=admin.email,
+        full_name=admin.full_name,
+        temporary_password=temporary_password,
     )
 
 
