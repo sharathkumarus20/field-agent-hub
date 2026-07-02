@@ -2,19 +2,21 @@
 
 All configuration is environment-driven. Nothing sensitive is hardcoded:
 secrets and connection strings are read from the process environment (or an
-optional local .env file for development). See `.env.example` for the full list.
+local .env file). See `backend/.env` for the full list of variables.
 """
 from __future__ import annotations
 
 from functools import lru_cache
 
+from typing import Annotated
+
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", ".env.development"),
+        env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -70,7 +72,12 @@ class Settings(BaseSettings):
     google_maps_api_key: str | None = None
 
     # --- CORS ---
-    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+    # NoDecode: keep the raw "a,b,c" string from .env / env vars so the
+    # comma-splitting validator below handles it (otherwise pydantic-settings
+    # tries to JSON-decode list fields and fails on plain strings like "*").
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["*"]
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod

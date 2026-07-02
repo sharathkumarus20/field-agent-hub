@@ -8,7 +8,7 @@ _Three independent projects, each with its own tooling and env config. Populate 
 
 - `backend/` — FastAPI + Postgres (Python). Runs as the `api-server` artifact (uvicorn) under the shared proxy at `/api`. Locally: `cd backend && python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}`. Migrations: `cd backend && alembic upgrade head` (generate: `alembic revision --autogenerate -m "msg"`). Requires `DATABASE_URL`; JWT signing reads `JWT_SECRET` (falls back to `SESSION_SECRET`). API docs at `/api/docs`, health at `/api/healthz`.
 - `webapp/` — React/Vite web admin (`@workspace/webapp`). Runs as the `web-admin` artifact under the shared proxy at `/`. Reads `VITE_API_BASE_URL` (default `/api`) from its env files — never hardcoded. Type-check: `pnpm --filter @workspace/webapp run typecheck`. Build: `pnpm --filter @workspace/webapp run build` (outputs `dist/public`; requires `PORT` + `BASE_PATH`, which the workflow/Dockerfile provide). Do NOT run `pnpm dev` at the repo root. Docker build context is the monorepo root: `docker build -f webapp/Dockerfile -t web-admin .`.
-- `mobileapp/` — Expo React Native app (`@workspace/mobileapp`). Runs as the `mobile` artifact; `artifacts/mobile` is a thin host shim whose workflow delegates to this package (mirrors `web-admin` → `webapp`). Dev: `pnpm --filter @workspace/mobileapp run dev` (Expo dev server). Type-check: `pnpm --filter @workspace/mobileapp run typecheck`. API base URL is env-driven via `src/lib/env.ts` (never hardcoded); reads `EXPO_PUBLIC_*` only, with `.env.development/.staging/.production`. Expo/EAS commands live here.
+- `mobileapp/` — Expo React Native app (`@workspace/mobileapp`). Runs as the `mobile` artifact; `artifacts/mobile` is a thin host shim whose workflow delegates to this package (mirrors `web-admin` → `webapp`). Dev: `pnpm --filter @workspace/mobileapp run dev` (Expo dev server). Type-check: `pnpm --filter @workspace/mobileapp run typecheck`. API base URL is env-driven via `src/lib/env.ts` (never hardcoded); reads `EXPO_PUBLIC_*` only, declared in a single `.env` file. Expo/EAS commands live here.
 - `deploy/` — docker-compose + nginx orchestration, used only at deployment.
 
 ## Stack
@@ -45,7 +45,7 @@ Platform for bank/operations admins to oversee customer-service field agents.
 - Keep the three projects (`backend/`, `webapp/`, `mobileapp/`) completely isolated and organized — no mixing of code, imports, dependencies, or configs across them.
 - Never hardcode backend API URLs, base URLs, or endpoints in the web or mobile apps — read them from each app's own environment config.
 - Never hardcode secrets, API keys, tokens, or DB credentials anywhere — use environment variables.
-- Each project should have its own env configuration (e.g. `.env.development`, `.env.staging`, `.env.production`) to switch between Dev/Test/Staging/Prod without code changes.
+- Each project declares ALL its environment variables in a single committed `.env` file (`backend/.env`, `webapp/.env`, `mobileapp/.env`) — no per-environment `.env.development`/`.env.staging`/`.env.production` split. Real secrets stay in the process environment (Replit Secrets / Docker env), which always takes precedence over the file.
 - Favor clean, scalable, production-ready architecture with clear separation of concerns over shortcuts.
 
 ## Gotchas

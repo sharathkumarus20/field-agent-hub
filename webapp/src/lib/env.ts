@@ -1,7 +1,7 @@
 // Centralized, environment-driven configuration.
 // The backend base URL is NEVER hardcoded — it is read from Vite env vars
-// (.env.development / .env.staging / .env.production). Falls back to the
-// same-origin "/api" path which works behind the shared reverse proxy.
+// (declared in the single .env file; process env takes precedence). Falls back
+// to the same-origin "/api" path which works behind the shared reverse proxy.
 
 function readApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL;

@@ -7,7 +7,7 @@
 #   docker build -f webapp/Dockerfile -t web-admin .
 #
 # Build-time configuration (Vite inlines VITE_* values at build time). Values
-# also come from webapp/.env.production; build args below override them:
+# also come from webapp/.env; build args below override them:
 #   --build-arg VITE_API_BASE_URL=/api
 #   --build-arg VITE_APP_NAME="Web Admin"
 #   --build-arg VITE_GOOGLE_MAPS_API_KEY=...   (optional)

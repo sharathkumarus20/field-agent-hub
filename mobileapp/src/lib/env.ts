@@ -1,8 +1,8 @@
 // Centralized, environment-driven configuration for the mobile app.
 //
 // The backend base URL is NEVER hardcoded — it is read from Expo public env
-// vars (.env.development / .env.staging / .env.production), which are inlined at
-// build time for any key prefixed with `EXPO_PUBLIC_`.
+// vars (declared in the single .env file; process env takes precedence), which
+// are inlined at build time for any key prefixed with `EXPO_PUBLIC_`.
 //
 // Resolution order for the API base URL:
 //   1. EXPO_PUBLIC_API_BASE_URL — explicit, fully-qualified override

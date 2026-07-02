@@ -29,9 +29,9 @@ It consumes the FastAPI backend (the `api-server` artifact) under `/api`.
 
 ## Configuration (env)
 
-Vite inlines `VITE_*` variables at build time. Copy `.env.example` and adjust per
-environment; per-mode files are supported (`.env.development`, `.env.staging`,
-`.env.production`) so Dev/Test/Staging/Prod switch without code changes.
+Vite inlines `VITE_*` variables at build time. All variables are declared in the
+single `.env` file. Values from the process environment (e.g. Replit Secrets) or
+Docker build args take precedence, so environments can differ without code changes.
 
 | Variable                   | Purpose                                                        |
 | -------------------------- | ------------------------------------------------------------- |

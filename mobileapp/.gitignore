@@ -31,11 +31,9 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (the single .env file is committed — no real secrets in it)
 .env*.local
 
 # typescript
 *.tsbuildinfo
 .vercel
-
-.env

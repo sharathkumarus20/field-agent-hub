@@ -32,11 +32,9 @@ Only `EXPO_PUBLIC_*` variables are inlined into the bundle. The backend URL is
    injected by the dev workflow (used in development).
 3. `/api` — same-origin fallback (web preview behind the shared proxy).
 
-Per-environment files:
-
-- `.env.example` — documented template (copy as needed).
-- `.env.development` — dev server on Replit (API base auto-derived).
-- `.env.staging` / `.env.production` — set the fully-qualified backend base URL.
+All variables are declared in the single `.env` file. Values from the process
+environment (e.g. Replit Secrets, or the dev workflow's injected
+`EXPO_PUBLIC_DOMAIN`) take precedence over the file.
 
 Optional `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` enables the real map provider; until a
 key is supplied the app renders a self-contained SVG **placeholder map** (the map

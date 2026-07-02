@@ -9,9 +9,8 @@ dist-ssr/
 *.tsbuildinfo
 .vite/
 
-# Local env overrides (committed: .env.development/.staging/.production templates;
-# ignored: real local secrets)
-.env
+# Env: the single .env file is committed (no real secrets in it — those come
+# from the process environment). Local machine-specific overrides are ignored:
 .env.local
 .env.*.local
 
