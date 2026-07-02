@@ -25,6 +25,8 @@ class AssignmentStatus(str, enum.Enum):
     ASSIGNED = "ASSIGNED"
     # The agent has created/started a trip from this assignment.
     STARTED = "STARTED"
+    # The agent has ended the trip linked to this assignment.
+    COMPLETED = "COMPLETED"
     # Cancelled by an admin.
     CANCELLED = "CANCELLED"
 

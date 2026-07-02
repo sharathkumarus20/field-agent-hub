@@ -47,6 +47,7 @@ const STATUS_STYLES: Record<AssignmentStatus, string> = {
   PENDING: "bg-amber-500/10 text-amber-600 border-amber-500/20",
   ASSIGNED: "bg-blue-500/10 text-blue-600 border-blue-500/20",
   STARTED: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
+  COMPLETED: "bg-slate-500/10 text-slate-600 border-slate-500/20",
   CANCELLED: "bg-muted text-muted-foreground",
 };
 

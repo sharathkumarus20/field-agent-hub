@@ -168,7 +168,11 @@ def assign_to_employee(
     db: Session, assignment_id: str, employee_id: str
 ) -> TripAssignment:
     assignment = get_assignment(db, assignment_id)
-    if assignment.status in (AssignmentStatus.STARTED, AssignmentStatus.CANCELLED):
+    if assignment.status in (
+        AssignmentStatus.STARTED,
+        AssignmentStatus.COMPLETED,
+        AssignmentStatus.CANCELLED,
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot reassign an assignment that is {assignment.status.value}.",
@@ -201,6 +205,11 @@ def cancel_assignment(db: Session, assignment_id: str) -> TripAssignment:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot cancel an assignment the agent has already started.",
+        )
+    if assignment.status == AssignmentStatus.COMPLETED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot cancel an assignment whose trip is already completed.",
         )
     assignment.status = AssignmentStatus.CANCELLED
     assignment.employee_id = None

@@ -230,7 +230,12 @@ export interface ConfigurationInput {
 
 // ---- Trip assignments ----
 
-export type AssignmentStatus = "PENDING" | "ASSIGNED" | "STARTED" | "CANCELLED";
+export type AssignmentStatus =
+  | "PENDING"
+  | "ASSIGNED"
+  | "STARTED"
+  | "COMPLETED"
+  | "CANCELLED";
 
 export interface Assignment {
   id: string;

@@ -196,6 +196,16 @@ def end_trip(
     trip.end_lng = lng
     trip.ended_at = utcnow()
     db.add(trip)
+
+    # If this trip came from an admin assignment, reflect the completion back on
+    # the assignment so the web admin no longer shows it as STARTED.
+    assignment = db.scalars(
+        select(TripAssignment).where(TripAssignment.trip_id == trip.id)
+    ).first()
+    if assignment is not None and assignment.status == AssignmentStatus.STARTED:
+        assignment.status = AssignmentStatus.COMPLETED
+        db.add(assignment)
+
     db.commit()
     db.refresh(trip)
     return trip
