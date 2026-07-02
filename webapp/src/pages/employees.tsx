@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link } from "wouter";
-import { useEmployees, useBranches, useCreateEmployee } from "@/hooks/queries";
+import { Link, useSearch } from "wouter";
+import { useEmployees, useBranches, useCreateEmployee, useMovements } from "@/hooks/queries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Navigation, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Employees() {
@@ -17,6 +17,22 @@ export default function Employees() {
   const { data: branches } = useBranches();
   const createEmployee = useCreateEmployee();
   const { toast } = useToast();
+
+  // "Active trips" filter, driven by the ?filter=active-trips query param (set
+  // by the dashboard's Active Trips card). Shows only agents currently on an
+  // active trip, resolved via the live movement feed (employee_id + status).
+  const queryString = useSearch();
+  const activeTripFilter =
+    new URLSearchParams(queryString).get("filter") === "active-trips";
+  const { data: movements } = useMovements(200, {
+    enabled: activeTripFilter,
+    refetchInterval: activeTripFilter ? 10000 : undefined,
+  });
+  const activeTripEmployeeIds = new Set(
+    (movements ?? [])
+      .filter(m => m.status === "ACTIVE")
+      .map(m => m.employee_id),
+  );
 
   const [search, setSearch] = useState("");
   const [branchFilter, setBranchFilter] = useState<string>("all");
@@ -30,7 +46,8 @@ export default function Employees() {
     const matchesBranch =
       branchFilter === "all" ||
       (branchFilter === "unassigned" ? !emp.branch_id : emp.branch_id === branchFilter);
-    return matchesSearch && matchesBranch;
+    const matchesActiveTrip = !activeTripFilter || activeTripEmployeeIds.has(emp.id);
+    return matchesSearch && matchesBranch && matchesActiveTrip;
   }) ?? [];
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -65,7 +82,11 @@ export default function Employees() {
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Employees</h2>
-          <p className="text-muted-foreground">Manage field agents and dispatchers.</p>
+          <p className="text-muted-foreground">
+            {activeTripFilter
+              ? "Showing only agents currently on an active trip."
+              : "Manage field agents and dispatchers."}
+          </p>
         </div>
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
           <DialogTrigger asChild>
@@ -161,6 +182,29 @@ export default function Employees() {
         </Select>
       </div>
 
+      {activeTripFilter ? (
+        <div className="flex items-center gap-2" data-testid="filter-active-trips">
+          <Badge
+            variant="outline"
+            className="gap-1.5 bg-primary/10 text-primary border-primary/20 py-1.5 pl-2.5 pr-1.5"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            On an active trip
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="h-5 w-5 rounded-full hover:bg-primary/20"
+              data-testid="button-clear-active-trips-filter"
+            >
+              <Link href="/employees" aria-label="Clear active-trip filter">
+                <X className="w-3.5 h-3.5" />
+              </Link>
+            </Button>
+          </Badge>
+        </div>
+      ) : null}
+
       <div className="rounded-md border bg-card overflow-hidden">
         <Table>
           <TableHeader>
@@ -186,7 +230,7 @@ export default function Employees() {
             ) : filteredEmployees.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                  No employees found.
+                  {activeTripFilter ? "No agents are on an active trip right now." : "No employees found."}
                 </TableCell>
               </TableRow>
             ) : (

@@ -21,7 +21,7 @@ export default function Dashboard() {
         </div>
       ) : summaryData ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Link href="/employees" data-testid="link-metric-active-trips">
+          <Link href="/employees?filter=active-trips" data-testid="link-metric-active-trips">
             <Card className="group cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all h-full">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Active Trips</CardTitle>
