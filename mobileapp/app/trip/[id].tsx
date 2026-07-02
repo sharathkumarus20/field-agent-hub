@@ -215,7 +215,11 @@ export default function TripDetailScreen() {
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
             <Text style={[styles.liveText, { color: colors.accentForeground }]}>
               {tracking.tracking
-                ? `Tracking live · ${routeData?.point_count ?? 0} points · keeps running in the background`
+                ? `Tracking live · ${routeData?.point_count ?? 0} points · ${
+                    tracking.background
+                      ? "keeps running in the background"
+                      : "keep this screen open"
+                  }`
                 : "Starting location tracking…"}
             </Text>
           </View>

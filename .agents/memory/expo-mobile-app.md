@@ -34,6 +34,15 @@ description: Non-obvious constraints when developing/testing the mobileapp Expo 
 - `defineTask` and `startLocationUpdatesAsync` are guarded by `Platform.OS !==
   "web"` — web preview can't run them; the web fallback is a plain foreground
   geolocation watch that only tracks while the screen stays open.
+- **Expo Go cannot run the background-location foreground service** (that needs a
+  development build). `startLocationUpdatesAsync` throws there. So the native
+  path must be try/catch: attempt the durable background service first, and on
+  ANY failure degrade to the same foreground `watchPositionAsync` used on web —
+  otherwise users testing in Expo Go get "Couldn't start location tracking" and
+  zero GPS points. Foreground tracking pauses when the screen locks, so surface
+  the mode to the UI (background-capable vs foreground-only) instead of always
+  claiming it "keeps running in the background". Tracking uses device GPS only —
+  it needs NO Google Maps API key (keys are only for the map *display*).
 
 ## Map provider is native-only
 - The real Google Maps provider (used when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is
