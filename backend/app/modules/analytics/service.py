@@ -17,14 +17,22 @@ from app.db.base import utcnow
 from app.modules.analytics.schemas import (
     AdminAnalyticsResponse,
     AdminAnalyticsTotals,
+    AssignedBreakdown,
     BranchTripStat,
     CountItem,
     DailyCount,
     DistanceStat,
     EmployeeAnalyticsResponse,
     EmployeeAnalyticsTotals,
+    EmployeeOverviewResponse,
     EmployeeTripStat,
+    MyTripsBreakdown,
+    OverviewTotals,
+    PerformanceSummary,
+    TripSummaryItem,
 )
+from app.modules.assignments.models import AssignmentStatus, TripAssignment
+from app.modules.auth.models import Admin
 from app.modules.trips.models import TrackingPing, Trip, TripStatus
 from app.modules.trips.route_builder import haversine_km
 from app.modules.users.models import Branch, FieldEmployee
@@ -111,17 +119,26 @@ def _avg_trip_duration_minutes(
 
 
 def _per_trip_distance(
-    db: Session, employee_id: str | None = None
+    db: Session,
+    employee_id: str | None = None,
+    start: dt.datetime | None = None,
+    end: dt.datetime | None = None,
 ) -> dict[str, list[float]]:
     """Fold tracking pings into per-trip [total, tracked, untracked] km.
 
     Streams pings ordered by trip so memory stays bounded regardless of volume.
+    Optional ``start``/``end`` restrict to trips created within that range (both
+    default to None, preserving the original all-time behaviour for callers).
     """
     stmt = select(TrackingPing)
-    if employee_id is not None:
-        stmt = stmt.join(Trip, TrackingPing.trip_id == Trip.id).where(
-            Trip.employee_id == employee_id
-        )
+    if employee_id is not None or start is not None or end is not None:
+        stmt = stmt.join(Trip, TrackingPing.trip_id == Trip.id)
+        if employee_id is not None:
+            stmt = stmt.where(Trip.employee_id == employee_id)
+        if start is not None:
+            stmt = stmt.where(Trip.created_at >= start)
+        if end is not None:
+            stmt = stmt.where(Trip.created_at < end)
     stmt = stmt.order_by(TrackingPing.trip_id, TrackingPing.recorded_at)
 
     gap_seconds = settings.untracked_gap_seconds
@@ -311,4 +328,209 @@ def get_employee_analytics(
         ],
         trips_by_transport=_transport_counts(db, employee_id),
         completed_last_7_days=_completed_last_7_days(db, employee_id),
+    )
+
+
+def get_employee_overview(
+    db: Session,
+    employee_id: str,
+    start: dt.datetime | None = None,
+    end: dt.datetime | None = None,
+) -> EmployeeOverviewResponse:
+    """Date-range-filterable productivity overview for one field agent.
+
+    Derived entirely from existing trip / assignment / tracking-ping data.
+    ``start`` is inclusive, ``end`` exclusive; both optional (None → all time).
+    """
+    # --- Trips created in range ---
+    trip_stmt = select(Trip).where(Trip.employee_id == employee_id)
+    if start is not None:
+        trip_stmt = trip_stmt.where(Trip.created_at >= start)
+    if end is not None:
+        trip_stmt = trip_stmt.where(Trip.created_at < end)
+    trip_stmt = trip_stmt.order_by(Trip.created_at.desc())
+    trips = list(db.scalars(trip_stmt).all())
+
+    per_trip = _per_trip_distance(db, employee_id, start, end)
+
+    # --- Which of these trips originated from an admin assignment? ---
+    trip_ids = [t.id for t in trips]
+    asn_for_trip: dict[str, TripAssignment] = {}
+    if trip_ids:
+        rows = db.scalars(
+            select(TripAssignment).where(TripAssignment.trip_id.in_(trip_ids))
+        ).all()
+        asn_for_trip = {a.trip_id: a for a in rows if a.trip_id}
+
+    # --- Assignments handed to THIS agent within range (category A) ---
+    asn_stmt = select(TripAssignment).where(
+        TripAssignment.employee_id == employee_id
+    )
+    if start is not None:
+        asn_stmt = asn_stmt.where(TripAssignment.created_at >= start)
+    if end is not None:
+        asn_stmt = asn_stmt.where(TripAssignment.created_at < end)
+    assignments = list(db.scalars(asn_stmt).all())
+
+    # Admin names for "assigned by" (both the trip-origin and category-A sets).
+    admin_ids = {
+        a.created_by
+        for a in list(asn_for_trip.values()) + assignments
+        if a.created_by
+    }
+    admin_names: dict[str, str] = {}
+    if admin_ids:
+        admin_names = {
+            row[0]: row[1]
+            for row in db.execute(
+                select(Admin.id, Admin.full_name).where(Admin.id.in_(admin_ids))
+            ).all()
+        }
+
+    # Trip statuses for assignment-linked trips (may fall outside the range).
+    asn_trip_ids = [a.trip_id for a in assignments if a.trip_id]
+    asn_trip_status: dict[str, TripStatus] = {}
+    if asn_trip_ids:
+        asn_trip_status = {
+            row[0]: row[1]
+            for row in db.execute(
+                select(Trip.id, Trip.status).where(Trip.id.in_(asn_trip_ids))
+            ).all()
+        }
+
+    # --- Enriched trip rows for the Recent Trips list ---
+    def _duration_minutes(t: Trip) -> float:
+        if t.started_at and t.ended_at:
+            return round((t.ended_at - t.started_at).total_seconds() / 60.0, 1)
+        return 0.0
+
+    items: list[TripSummaryItem] = []
+    for t in trips:
+        dist = per_trip.get(t.id, [0.0, 0.0, 0.0])
+        asn = asn_for_trip.get(t.id)
+        items.append(
+            TripSummaryItem(
+                id=t.id,
+                destination_text=t.destination_text,
+                customer_name=t.customer_name,
+                mode_of_transport=t.mode_of_transport,
+                status=t.status.value,
+                created_at=t.created_at.isoformat(),
+                started_at=t.started_at.isoformat() if t.started_at else None,
+                ended_at=t.ended_at.isoformat() if t.ended_at else None,
+                distance_km=round(dist[0], 2),
+                tracked_km=round(dist[1], 2),
+                untracked_km=round(dist[2], 2),
+                duration_minutes=_duration_minutes(t),
+                source="ASSIGNED" if asn else "SELF",
+                assigned_by=(
+                    admin_names.get(asn.created_by)
+                    if asn and asn.created_by
+                    else None
+                ),
+            )
+        )
+
+    # --- Totals (kept KPIs) ---
+    start_of_day, _, _ = _date_bounds()
+    total_trips = len(trips)
+    trips_active = sum(1 for t in trips if t.status == TripStatus.ACTIVE)
+    trips_completed = sum(1 for t in trips if t.status == TripStatus.COMPLETED)
+    today_trips = sum(1 for t in trips if t.created_at >= start_of_day)
+
+    ping_stmt = (
+        select(func.count())
+        .select_from(TrackingPing)
+        .join(Trip, TrackingPing.trip_id == Trip.id)
+        .where(Trip.employee_id == employee_id)
+    )
+    if start is not None:
+        ping_stmt = ping_stmt.where(Trip.created_at >= start)
+    if end is not None:
+        ping_stmt = ping_stmt.where(Trip.created_at < end)
+    total_pings = _count(db, ping_stmt)
+
+    completed_durations = [
+        i.duration_minutes
+        for i in items
+        if i.status == TripStatus.COMPLETED.value and i.duration_minutes > 0
+    ]
+    avg_duration = (
+        round(sum(completed_durations) / len(completed_durations), 1)
+        if completed_durations
+        else 0.0
+    )
+
+    distance = _distance_totals(per_trip)
+
+    # --- Performance summary ---
+    total_km = distance.total_km
+    total_travel_minutes = round(sum(i.duration_minutes for i in items), 1)
+    avg_distance = round(total_km / total_trips, 2) if total_trips else 0.0
+    tracked_pct = round(distance.tracked_km / total_km * 100, 1) if total_km else 0.0
+    untracked_pct = (
+        round(distance.untracked_km / total_km * 100, 1) if total_km else 0.0
+    )
+
+    performance = PerformanceSummary(
+        total_distance_km=total_km,
+        total_travel_minutes=total_travel_minutes,
+        avg_distance_km=avg_distance,
+        avg_duration_minutes=avg_duration,
+        tracking_accuracy_pct=tracked_pct,
+        tracked_pct=tracked_pct,
+        untracked_pct=untracked_pct,
+    )
+
+    # --- Assigned breakdown (category A) ---
+    a_pending = a_accepted = a_active = a_completed = a_cancelled = 0
+    for a in assignments:
+        linked = asn_trip_status.get(a.trip_id) if a.trip_id else None
+        if a.status == AssignmentStatus.CANCELLED or linked == TripStatus.CANCELLED:
+            a_cancelled += 1
+        elif (
+            a.status == AssignmentStatus.COMPLETED
+            or linked == TripStatus.COMPLETED
+        ):
+            a_completed += 1
+        elif linked == TripStatus.ACTIVE:
+            a_active += 1
+        elif linked == TripStatus.CREATED:
+            a_accepted += 1
+        else:
+            # PENDING / ASSIGNED with no trip yet.
+            a_pending += 1
+
+    assigned = AssignedBreakdown(
+        total=len(assignments),
+        pending=a_pending,
+        accepted=a_accepted,
+        active=a_active,
+        completed=a_completed,
+        cancelled=a_cancelled,
+    )
+
+    # --- My Trips breakdown (category B: agent-created, no assignment) ---
+    self_trips = [t for t in trips if t.id not in asn_for_trip]
+    my_trips = MyTripsBreakdown(
+        total=len(self_trips),
+        active=sum(1 for t in self_trips if t.status == TripStatus.ACTIVE),
+        completed=sum(1 for t in self_trips if t.status == TripStatus.COMPLETED),
+        cancelled=sum(1 for t in self_trips if t.status == TripStatus.CANCELLED),
+    )
+
+    return EmployeeOverviewResponse(
+        totals=OverviewTotals(
+            total_trips=total_trips,
+            trips_active=trips_active,
+            trips_completed=trips_completed,
+            today_trips=today_trips,
+            total_pings=total_pings,
+            avg_trip_duration_minutes=avg_duration,
+        ),
+        distance=distance,
+        performance=performance,
+        assigned=assigned,
+        my_trips=my_trips,
+        trips=items,
     )

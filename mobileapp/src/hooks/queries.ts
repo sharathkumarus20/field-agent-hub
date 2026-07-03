@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 
-import { getMyAnalytics } from "@/src/api/analytics.api";
+import { getMyAnalytics, getMyOverview } from "@/src/api/analytics.api";
 import { listMyAssignments } from "@/src/api/assignments.api";
 import { autocompletePlaces, getDirections } from "@/src/api/places.api";
 import {
@@ -32,10 +32,21 @@ export function useMyTrips() {
 
 export const analyticsKeys = {
   me: ["analytics", "me"] as const,
+  overview: ["analytics", "overview"] as const,
+  overviewRange: (start?: string, end?: string) =>
+    ["analytics", "overview", start ?? "all", end ?? "all"] as const,
 };
 
 export function useMyAnalytics() {
   return useQuery({ queryKey: analyticsKeys.me, queryFn: getMyAnalytics });
+}
+
+// Date-range-filterable productivity overview (redesigned Analytics page).
+export function useMyOverview(range: { start?: string; end?: string }) {
+  return useQuery({
+    queryKey: analyticsKeys.overviewRange(range.start, range.end),
+    queryFn: () => getMyOverview(range),
+  });
 }
 
 export const assignmentKeys = {
@@ -117,6 +128,7 @@ export function useCreateTrip() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
       void qc.invalidateQueries({ queryKey: analyticsKeys.me });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.overview });
       void qc.invalidateQueries({ queryKey: assignmentKeys.me });
     },
   });
@@ -130,6 +142,7 @@ export function useStartTrip(id: string) {
       void qc.invalidateQueries({ queryKey: tripKeys.detail(id) });
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
       void qc.invalidateQueries({ queryKey: analyticsKeys.me });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.overview });
     },
   });
 }
@@ -143,6 +156,7 @@ export function useEndTrip(id: string) {
       void qc.invalidateQueries({ queryKey: tripKeys.route(id) });
       void qc.invalidateQueries({ queryKey: tripKeys.list() });
       void qc.invalidateQueries({ queryKey: analyticsKeys.me });
+      void qc.invalidateQueries({ queryKey: analyticsKeys.overview });
     },
   });
 }

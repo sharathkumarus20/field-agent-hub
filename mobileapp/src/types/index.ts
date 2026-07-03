@@ -244,3 +244,68 @@ export interface EmployeeAnalyticsResponse {
   trips_by_transport: CountItem[];
   completed_last_7_days: DailyCount[];
 }
+
+// ---- Employee overview (redesigned productivity dashboard) ----
+
+export type TripSource = "ASSIGNED" | "SELF";
+
+export interface TripSummaryItem {
+  id: string;
+  destination_text: string;
+  customer_name: string | null;
+  mode_of_transport: string;
+  status: TripStatus;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  distance_km: number;
+  tracked_km: number;
+  untracked_km: number;
+  duration_minutes: number;
+  source: TripSource;
+  assigned_by: string | null;
+}
+
+export interface AssignedBreakdown {
+  total: number;
+  pending: number;
+  accepted: number;
+  active: number;
+  completed: number;
+  cancelled: number;
+}
+
+export interface MyTripsBreakdown {
+  total: number;
+  active: number;
+  completed: number;
+  cancelled: number;
+}
+
+export interface PerformanceSummary {
+  total_distance_km: number;
+  total_travel_minutes: number;
+  avg_distance_km: number;
+  avg_duration_minutes: number;
+  tracking_accuracy_pct: number;
+  tracked_pct: number;
+  untracked_pct: number;
+}
+
+export interface OverviewTotals {
+  total_trips: number;
+  trips_active: number;
+  trips_completed: number;
+  today_trips: number;
+  total_pings: number;
+  avg_trip_duration_minutes: number;
+}
+
+export interface EmployeeOverviewResponse {
+  totals: OverviewTotals;
+  distance: DistanceStat;
+  performance: PerformanceSummary;
+  assigned: AssignedBreakdown;
+  my_trips: MyTripsBreakdown;
+  trips: TripSummaryItem[];
+}
