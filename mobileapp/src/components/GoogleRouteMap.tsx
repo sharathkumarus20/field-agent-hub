@@ -2,7 +2,9 @@ import { Feather } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, {
+  AnimatedRegion,
   Marker,
+  MarkerAnimated,
   Polyline,
   PROVIDER_GOOGLE,
   type LatLng as RNLatLng,
@@ -58,6 +60,14 @@ interface GoogleRouteMapProps {
    * nears each crossing so they aren't confused.
    */
   guidanceSteps?: DirectionStep[] | null;
+  /**
+   * Live device compass heading (degrees from north) from expo-location. When
+   * present during an active trip it rotates the navigation marker to where the
+   * device is actually facing (Google-Maps style). Null on web / when the
+   * magnetometer is unavailable, in which case the marker falls back to the
+   * travel-direction bearing computed from the route.
+   */
+  deviceHeading?: number | null;
   height?: number;
 }
 
@@ -196,6 +206,7 @@ export function GoogleRouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
+  deviceHeading,
   height = 280,
 }: GoogleRouteMapProps) {
   const colors = useColors();
@@ -254,6 +265,42 @@ export function GoogleRouteMap({
     if (pointCoords.length > 0) return pointCoords[pointCoords.length - 1];
     return null;
   }, [livePosition, playbackIndex, pointCoords]);
+
+  // Smoothly-animated coordinate for the current-position marker so it glides
+  // between GPS fixes instead of teleporting (Google-Maps style). The first
+  // known position seeds it without animation; subsequent updates ease over
+  // ~900ms, roughly matching the ~5s fix / route-poll cadence.
+  const animatedRegion = useRef(
+    new AnimatedRegion({
+      latitude: 0,
+      longitude: 0,
+      latitudeDelta: 0,
+      longitudeDelta: 0,
+    }),
+  ).current;
+  const regionSeeded = useRef(false);
+  useEffect(() => {
+    if (!currentCoord) {
+      regionSeeded.current = false;
+      return;
+    }
+    const next = {
+      latitude: currentCoord.latitude,
+      longitude: currentCoord.longitude,
+      latitudeDelta: 0,
+      longitudeDelta: 0,
+    };
+    if (!regionSeeded.current) {
+      animatedRegion.setValue(next);
+      regionSeeded.current = true;
+      return;
+    }
+    // react-native-maps' AnimatedRegion.timing accepts the target coordinate
+    // fields directly, but its types wrongly also demand Animated's `toValue`.
+    animatedRegion
+      .timing({ ...next, duration: 900, useNativeDriver: false } as never)
+      .start();
+  }, [animatedRegion, currentCoord]);
 
   // Live guidance line (solid) from the current position to the destination,
   // shown only while the trip is ACTIVE. Uses the real road polyline when
@@ -315,10 +362,15 @@ export function GoogleRouteMap({
     };
   }, [active, currentCoord, guidanceSteps]);
 
+  // Rotation for the navigation marker: prefer the live device compass heading
+  // (where the phone is physically pointing, Google-Maps style) and fall back to
+  // the route travel-direction bearing when no device heading is available.
+  const markerRotation = active === true ? (deviceHeading ?? headingDeg) : null;
+
   // The current-position marker shows a directional arrow while actively
   // navigating (known heading); otherwise a plain dot. Briefly re-enable marker
   // view tracking whenever this representation flips so it re-renders on Android.
-  const showArrow = active === true && headingDeg != null;
+  const showArrow = markerRotation != null;
   useEffect(() => {
     setTracksView(true);
     const t = setTimeout(() => setTracksView(false), 1000);
@@ -502,11 +554,11 @@ export function GoogleRouteMap({
             otherwise a plain position dot (planned origin / completed playback). */}
         {showCurrent && currentCoord ? (
           showArrow ? (
-            <Marker
-              coordinate={currentCoord}
+            <MarkerAnimated
+              coordinate={animatedRegion as never}
               anchor={{ x: 0.5, y: 0.5 }}
               flat
-              rotation={headingDeg}
+              rotation={markerRotation ?? 0}
               tracksViewChanges={tracksView}
               zIndex={6}
             >
@@ -517,10 +569,10 @@ export function GoogleRouteMap({
                   color={colors.primaryForeground}
                 />
               </View>
-            </Marker>
+            </MarkerAnimated>
           ) : (
-            <Marker
-              coordinate={currentCoord}
+            <MarkerAnimated
+              coordinate={animatedRegion as never}
               anchor={{ x: 0.5, y: 0.5 }}
               flat
               tracksViewChanges={tracksView}
@@ -529,7 +581,7 @@ export function GoogleRouteMap({
               <View style={[styles.liveOuter, { borderColor: colors.primary }]}>
                 <View style={[styles.liveInner, { backgroundColor: colors.primary }]} />
               </View>
-            </Marker>
+            </MarkerAnimated>
           )
         ) : null}
       </MapView>

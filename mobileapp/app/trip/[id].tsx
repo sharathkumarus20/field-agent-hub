@@ -34,7 +34,15 @@ import {
   transportLabel,
   transportTravelMode,
 } from "@/src/lib/format";
-import { getCurrentLocationOrNull, type LatLng } from "@/src/lib/location";
+import {
+  distanceToPolylineMeters,
+  getCurrentLocationOrNull,
+  type LatLng,
+} from "@/src/lib/location";
+
+// How far (metres) the agent may drift from the drawn route before we fetch a
+// fresh one. Comfortably above GPS jitter so we only reroute on real deviation.
+const OFF_ROUTE_METERS = 60;
 
 function MetaItem({ label, value }: { label: string; value: string }) {
   const colors = useColors();
@@ -110,24 +118,50 @@ export default function TripDetailScreen() {
   // Playback (for completed trips).
   const points = route.data?.points ?? [];
 
-  // Live guidance route while ACTIVE: road route from the current position to
-  // the destination, redrawn as the agent moves. The origin is the freshest
-  // live fix, else the latest recorded GPS point; rounded to ~110m so the route
-  // only recomputes on meaningful movement (avoids per-ping API spam).
+  // Live guidance route while ACTIVE. Rather than recomputing the road route on
+  // every position update (API spam + a jittery line), we anchor it at a
+  // "reroute origin" that only changes when the trip starts or when the agent
+  // drifts far enough off the drawn route (see the off-route effect below). The
+  // freshest known position is the live fix, else the latest recorded GPS point
+  // (on device the background service posts pings out-of-process, so the live
+  // fix is often null and we rely on the recorded point).
   const guideAnchor = tracking.position ?? points[points.length - 1] ?? null;
-  const guideOrigin =
-    isActive && guideAnchor
-      ? {
-          lat: Math.round(guideAnchor.lat * 1000) / 1000,
-          lng: Math.round(guideAnchor.lng * 1000) / 1000,
-        }
-      : null;
+  const guideAnchorLat = guideAnchor?.lat ?? null;
+  const guideAnchorLng = guideAnchor?.lng ?? null;
+  const [rerouteOrigin, setRerouteOrigin] = useState<LatLng | null>(null);
+
+  // Drop the anchor whenever the trip stops being active.
+  useEffect(() => {
+    if (!isActive) setRerouteOrigin(null);
+  }, [isActive]);
+
+  // Seed the anchor with the first known position once active.
+  useEffect(() => {
+    if (isActive && !rerouteOrigin && guideAnchorLat != null && guideAnchorLng != null) {
+      setRerouteOrigin({ lat: guideAnchorLat, lng: guideAnchorLng });
+    }
+  }, [isActive, rerouteOrigin, guideAnchorLat, guideAnchorLng]);
+
   const guidance = useDirections(
-    guideOrigin,
+    isActive ? rerouteOrigin : null,
     isActive ? destinationCoord : null,
     travelMode,
     isActive,
   );
+
+  // Off-route detection: if the freshest known position drifts more than
+  // OFF_ROUTE_METERS from the drawn route, snap the anchor to it so a fresh road
+  // route is fetched (Google-Maps-style rerouting). Since the new route starts
+  // exactly at that position, the deviation drops back to ~0 — no oscillation.
+  useEffect(() => {
+    if (!isActive || guideAnchorLat == null || guideAnchorLng == null) return;
+    const path = guidance.data?.points;
+    if (!path || path.length < 2) return;
+    const pos = { lat: guideAnchorLat, lng: guideAnchorLng };
+    if (distanceToPolylineMeters(pos, path) > OFF_ROUTE_METERS) {
+      setRerouteOrigin(pos);
+    }
+  }, [isActive, guideAnchorLat, guideAnchorLng, guidance.data]);
   const [playIndex, setPlayIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const playRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -242,6 +276,16 @@ export default function TripDetailScreen() {
   // Per-step turn maneuvers for the live turn-by-turn banner while active.
   const guidanceSteps = isActive ? (guidance.data?.steps ?? null) : null;
 
+  // Live progress while ACTIVE: remaining distance/ETA come from the guidance
+  // route (current position → destination); "covered" is the distance already
+  // travelled (backend). Progress is covered / (covered + remaining).
+  const remainingMeters = isActive ? (guidance.data?.distance_meters ?? null) : null;
+  const coveredMeters = routeData ? routeData.total_distance_km * 1000 : 0;
+  const progressPct =
+    remainingMeters != null && coveredMeters + remainingMeters > 0
+      ? Math.max(0, Math.min(100, (coveredMeters / (coveredMeters + remainingMeters)) * 100))
+      : 0;
+
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
@@ -290,7 +334,31 @@ export default function TripDetailScreen() {
           plannedRoute={plannedRoute}
           guidanceRoute={guidanceRoute}
           guidanceSteps={guidanceSteps}
+          deviceHeading={isActive ? tracking.heading : null}
         />
+
+        {isActive && guidance.data ? (
+          <Card style={styles.metaCard}>
+            <View style={styles.metaGrid}>
+              <MetaItem
+                label="Remaining distance"
+                value={guidance.data.distance_text || "—"}
+              />
+              <MetaItem label="ETA" value={guidance.data.duration_text || "—"} />
+            </View>
+            <View style={[styles.track, { backgroundColor: colors.border }]}>
+              <View
+                style={[
+                  styles.trackFill,
+                  { backgroundColor: colors.primary, width: `${progressPct}%` },
+                ]}
+              />
+            </View>
+            <Text style={[styles.playbackTime, { color: colors.mutedForeground }]}>
+              {Math.round(progressPct)}% of the way there
+            </Text>
+          </Card>
+        ) : null}
 
         {isPlanned && directions.data ? (
           <Card style={styles.metaCard}>

@@ -37,6 +37,8 @@ interface RouteMapProps {
   guidanceRoute?: MapLatLng[] | null;
   /** Per-step turn maneuvers for the live guidance route (turn-by-turn banner). */
   guidanceSteps?: DirectionStep[] | null;
+  /** Live device compass heading (deg from north) to rotate the nav marker. */
+  deviceHeading?: number | null;
   height?: number;
 }
 
@@ -64,6 +66,7 @@ export function RouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
+  deviceHeading,
   height = 280,
 }: RouteMapProps) {
   if (Platform.OS !== "web") {
@@ -78,6 +81,7 @@ export function RouteMap({
         plannedRoute={plannedRoute}
         guidanceRoute={guidanceRoute}
         guidanceSteps={guidanceSteps}
+        deviceHeading={deviceHeading}
         height={height}
       />
     );

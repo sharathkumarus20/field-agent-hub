@@ -26,10 +26,22 @@ _DETAILS_URL = "https://maps.googleapis.com/maps/api/place/details/json"
 _DISTANCE_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 _GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 _DIRECTIONS_URL = "https://maps.googleapis.com/maps/api/directions/json"
+# Google Routes API (v2) — the modern successor to the legacy Directions API.
+# We prefer it for road routing and fall back to Directions when it is not
+# available (e.g. the key doesn't have Routes API enabled).
+_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 _TIMEOUT_SECONDS = 5.0
 
 # Travel modes supported by the Google Distance Matrix / Directions APIs.
 VALID_TRAVEL_MODES = ("driving", "walking", "bicycling", "transit")
+
+# Maps our lowercase travel mode to the Routes API travelMode enum.
+_ROUTES_TRAVEL_MODE = {
+    "driving": "DRIVE",
+    "walking": "WALK",
+    "bicycling": "BICYCLE",
+    "transit": "TRANSIT",
+}
 
 
 def _decode_polyline(encoded: str) -> list[dict]:
@@ -86,6 +98,58 @@ def _get_json(url: str, params: dict) -> dict | None:
     except Exception as exc:  # noqa: BLE001 - network/parse errors are non-fatal
         logger.warning("Places request failed: %s", exc)
         return None
+
+
+def _post_json(url: str, body: dict, headers: dict) -> dict | None:
+    """POST a JSON body and parse a JSON response (never raises).
+
+    Used for the Routes API, which is POST-only. Any failure (network, quota,
+    HTTP error, parse) returns ``None`` so the caller can fall back gracefully.
+    """
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST")
+    req.add_header("Content-Type", "application/json")
+    for key, value in headers.items():
+        req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT_SECONDS) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001 - network/parse errors are non-fatal
+        logger.warning("Routes request failed: %s", exc)
+        return None
+
+
+def _format_distance_text(meters: int) -> str:
+    """Human distance label (the Routes API returns no localized text)."""
+    if meters <= 0:
+        return ""
+    if meters >= 1000:
+        return f"{meters / 1000:.1f} km"
+    return f"{meters} m"
+
+
+def _format_duration_text(seconds: int) -> str:
+    """Human duration label (the Routes API returns no localized text)."""
+    if seconds <= 0:
+        return ""
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return "1 min"
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, mins = divmod(minutes, 60)
+    return f"{hours} h {mins} min" if mins else f"{hours} h"
+
+
+def _parse_routes_duration(value) -> int:
+    """Parse a Routes API duration (e.g. ``"567s"``) into whole seconds."""
+    if value is None:
+        return 0
+    text = str(value).strip().rstrip("s")
+    try:
+        return int(float(text))
+    except (TypeError, ValueError):
+        return 0
 
 
 class PlacesClient:
@@ -253,16 +317,141 @@ class PlacesClient:
     ) -> dict | None:
         """Road route between two coordinates for a travel ``mode``.
 
-        Returns the decoded overview polyline (``points``) plus distance/ETA, so
-        the client can draw the actual driving route (like Google Maps) instead
-        of a straight line. ``None`` on any failure (unset key, network, no
-        route), letting the caller fall back to a straight planned line.
+        Returns the decoded route polyline (``points``) plus distance/ETA and
+        per-step maneuvers, so the client can draw the actual driving route
+        (like Google Maps) instead of a straight line.
+
+        Prefers the modern **Routes API** and transparently falls back to the
+        legacy **Directions API** when Routes is unavailable (e.g. the key
+        doesn't have it enabled). The output contract is identical for both, so
+        callers never need to know which one served the route. ``None`` on any
+        failure (unset key, network, no route), letting the caller fall back to
+        a straight planned line.
         """
         api_key = settings.google_maps_api_key
         if not api_key:
             return None
 
         travel_mode = mode if mode in VALID_TRAVEL_MODES else "driving"
+        result = self._directions_via_routes(
+            origin_lat, origin_lng, dest_lat, dest_lng, travel_mode, api_key
+        )
+        if result is not None:
+            return result
+        # Routes API unavailable/failed — fall back to the legacy Directions API.
+        return self._directions_via_legacy(
+            origin_lat, origin_lng, dest_lat, dest_lng, travel_mode, api_key
+        )
+
+    def _directions_via_routes(
+        self,
+        origin_lat: float,
+        origin_lng: float,
+        dest_lat: float,
+        dest_lng: float,
+        travel_mode: str,
+        api_key: str,
+    ) -> dict | None:
+        """Road route via the Google Routes API v2 (``None`` on any failure)."""
+        routes_mode = _ROUTES_TRAVEL_MODE.get(travel_mode, "DRIVE")
+        body: dict = {
+            "origin": {
+                "location": {
+                    "latLng": {"latitude": origin_lat, "longitude": origin_lng}
+                }
+            },
+            "destination": {
+                "location": {"latLng": {"latitude": dest_lat, "longitude": dest_lng}}
+            },
+            "travelMode": routes_mode,
+            "polylineEncoding": "ENCODED_POLYLINE",
+        }
+        # Traffic-aware routing is only valid for driving / two-wheeler.
+        if routes_mode == "DRIVE":
+            body["routingPreference"] = "TRAFFIC_AWARE"
+
+        field_mask = ",".join(
+            (
+                "routes.polyline.encodedPolyline",
+                "routes.distanceMeters",
+                "routes.duration",
+                "routes.legs.steps.navigationInstruction",
+                "routes.legs.steps.distanceMeters",
+                "routes.legs.steps.startLocation",
+                "routes.legs.steps.endLocation",
+            )
+        )
+        payload = _post_json(
+            _ROUTES_URL,
+            body,
+            {"X-Goog-Api-Key": api_key, "X-Goog-FieldMask": field_mask},
+        )
+        if not payload:
+            return None
+        routes = payload.get("routes") or []
+        if not routes:
+            # Empty response with no error usually means "no route"; a hard error
+            # (bad request / not enabled) is logged so we know to fall back.
+            if payload.get("error"):
+                logger.info("Routes API error: %s", payload.get("error"))
+            return None
+
+        route = routes[0]
+        encoded = (route.get("polyline") or {}).get("encodedPolyline") or ""
+        points = _decode_polyline(encoded) if encoded else []
+        distance_meters = int(route.get("distanceMeters") or 0)
+        duration_seconds = _parse_routes_duration(route.get("duration"))
+
+        steps_out: list[dict] = []
+        for leg in route.get("legs") or []:
+            for step in leg.get("steps") or []:
+                start = ((step.get("startLocation") or {}).get("latLng")) or {}
+                end = ((step.get("endLocation") or {}).get("latLng")) or {}
+                if (
+                    start.get("latitude") is None
+                    or start.get("longitude") is None
+                    or end.get("latitude") is None
+                    or end.get("longitude") is None
+                ):
+                    continue
+                nav = step.get("navigationInstruction") or {}
+                # Routes uses SCREAMING_SNAKE maneuver enums (e.g. TURN_SLIGHT_LEFT);
+                # normalise to the hyphenated form the client already understands.
+                maneuver = str(nav.get("maneuver") or "").lower().replace("_", "-")
+                step_meters = int(step.get("distanceMeters") or 0)
+                steps_out.append(
+                    {
+                        "maneuver": maneuver,
+                        "instruction": nav.get("instructions") or "",
+                        "distance_text": _format_distance_text(step_meters),
+                        "distance_meters": step_meters,
+                        "start_lat": float(start["latitude"]),
+                        "start_lng": float(start["longitude"]),
+                        "end_lat": float(end["latitude"]),
+                        "end_lng": float(end["longitude"]),
+                    }
+                )
+
+        return {
+            "points": points,
+            "distance_text": _format_distance_text(distance_meters),
+            "distance_meters": distance_meters,
+            "duration_text": _format_duration_text(duration_seconds),
+            "duration_seconds": duration_seconds,
+            "mode": travel_mode,
+            "steps": steps_out,
+        }
+
+    def _directions_via_legacy(
+        self,
+        origin_lat: float,
+        origin_lng: float,
+        dest_lat: float,
+        dest_lng: float,
+        travel_mode: str,
+        api_key: str,
+    ) -> dict | None:
+        """Road route via the legacy Google Directions API (fallback path)."""
         params = {
             "origin": f"{origin_lat},{origin_lng}",
             "destination": f"{dest_lat},{dest_lng}",

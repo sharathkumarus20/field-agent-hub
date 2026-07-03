@@ -68,3 +68,58 @@ export async function getCurrentLocationOrNull(): Promise<LatLng | null> {
     return null;
   }
 }
+
+const EARTH_RADIUS_M = 6371000;
+const toRad = (d: number) => (d * Math.PI) / 180;
+
+interface PlanarXY {
+  x: number;
+  y: number;
+}
+
+// Project a coordinate to local planar metres relative to `ref`. Good enough
+// for the short distances involved in off-route detection (equirectangular
+// approximation) and far cheaper than repeated haversine calls.
+function toLocalXY(p: { lat: number; lng: number }, ref: { lat: number; lng: number }): PlanarXY {
+  return {
+    x: toRad(p.lng - ref.lng) * Math.cos(toRad(ref.lat)) * EARTH_RADIUS_M,
+    y: toRad(p.lat - ref.lat) * EARTH_RADIUS_M,
+  };
+}
+
+// Shortest distance (metres) from `p` to the segment a–b.
+function pointToSegmentMeters(
+  p: { lat: number; lng: number },
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const P = toLocalXY(p, a);
+  const B = toLocalXY(b, a);
+  const len2 = B.x * B.x + B.y * B.y;
+  if (len2 === 0) return Math.hypot(P.x, P.y);
+  let t = (P.x * B.x + P.y * B.y) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(P.x - t * B.x, P.y - t * B.y);
+}
+
+/**
+ * Shortest distance (metres) from a point to a polyline (the closest of all its
+ * segments). Used to detect when an agent has drifted off the drawn route so
+ * the map can request a fresh one. Returns Infinity for an empty path.
+ */
+export function distanceToPolylineMeters(
+  point: { lat: number; lng: number },
+  path: { lat: number; lng: number }[],
+): number {
+  if (path.length === 0) return Infinity;
+  if (path.length === 1) {
+    const only = toLocalXY(point, path[0]);
+    return Math.hypot(only.x, only.y);
+  }
+  let min = Infinity;
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const d = pointToSegmentMeters(point, path[i], path[i + 1]);
+    if (d < min) min = d;
+  }
+  return min;
+}
