@@ -1,2 +1,2 @@
 - [Env var storage on Replit](env-var-storage.md) — `setEnvVars(shared)` writes literal values into the committed `.replit`; put API keys in Secrets (`requestEnvVar`) so they stay out of version control.
-- [Mobile live-navigation guidance](mobile-nav-guidance.md) — reroute from exact position (not rounded) to avoid oscillation; device heading over computed bearing; RN-maps AnimatedRegion.timing needs `as never`.
+- [Mobile live-navigation guidance](mobile-nav-guidance.md) — reroute from exact position (not rounded) to avoid oscillation; nav arrow rotates by route travel bearing (same as camera), NOT device compass, or it reverses; RN-maps AnimatedRegion.timing needs `as never`.

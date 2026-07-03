@@ -55,11 +55,6 @@ interface TripTrackingState {
   // durable background mode (the service posts pings out-of-process), where the
   // map falls back to the latest server-side route point.
   position: LatLng | null;
-  // Live device compass heading (degrees from true north, 0–360) from
-  // expo-location, so the navigation marker points where the device is actually
-  // facing. Null on web / when the magnetometer is unavailable, in which case
-  // the map falls back to the travel-direction bearing computed from the route.
-  heading: number | null;
 }
 
 export function useTripTracking({
@@ -71,7 +66,6 @@ export function useTripTracking({
   const [lastFixAt, setLastFixAt] = useState<number | null>(null);
   const [background, setBackground] = useState(false);
   const [position, setPosition] = useState<LatLng | null>(null);
-  const [heading, setHeading] = useState<number | null>(null);
 
   const active = status === "ACTIVE";
   // Only a confirmed end of THIS trip should tear down its service.
@@ -202,44 +196,6 @@ export function useTripTracking({
     };
   }, [active, tripId, onError]);
 
-  // Live device compass heading while the trip is active, so the navigation
-  // marker rotates to where the device is actually pointing (Google-Maps style).
-  // Uses the magnetometer via expo-location — available only on a real device;
-  // on web / where it's unsupported the subscription simply never starts and the
-  // map falls back to the route's travel-direction bearing.
-  useEffect(() => {
-    if (!active) return;
-    if (Platform.OS === "web") return;
-
-    let cancelled = false;
-    let sub: Location.LocationSubscription | null = null;
-
-    (async () => {
-      try {
-        sub = await Location.watchHeadingAsync((h) => {
-          // Prefer the true (geographic) heading; fall back to magnetic. A
-          // negative value means the reading isn't available yet — skip it.
-          const deg = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
-          if (deg >= 0) setHeading(deg);
-        });
-        if (cancelled) {
-          sub.remove();
-          sub = null;
-        }
-      } catch {
-        // Magnetometer unavailable in this runtime — leave heading null so the
-        // map uses the computed travel bearing instead.
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      sub?.remove();
-      sub = null;
-      setHeading(null);
-    };
-  }, [active]);
-
   // Tear down the service only when THIS trip has confirmed-ended. Scoped by
   // tripId so viewing another (non-active) trip can't kill a running one, and
   // skipped entirely while status is still loading.
@@ -250,8 +206,7 @@ export function useTripTracking({
     setTracking(false);
     setBackground(false);
     setPosition(null);
-    setHeading(null);
   }, [ended, tripId]);
 
-  return { tracking, lastFixAt, background, position, heading };
+  return { tracking, lastFixAt, background, position };
 }

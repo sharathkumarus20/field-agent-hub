@@ -37,8 +37,6 @@ interface RouteMapProps {
   guidanceRoute?: MapLatLng[] | null;
   /** Per-step turn maneuvers for the live guidance route (turn-by-turn banner). */
   guidanceSteps?: DirectionStep[] | null;
-  /** Live device compass heading (deg from north) to rotate the nav marker. */
-  deviceHeading?: number | null;
   /** Tap-to-open the full-screen navigation view (inline preview only). */
   onExpand?: () => void;
   /** True when rendered inside the full-screen navigation modal (fills parent). */
@@ -70,7 +68,6 @@ export function RouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
-  deviceHeading,
   onExpand,
   fullscreen,
   height = 280,
@@ -87,7 +84,6 @@ export function RouteMap({
         plannedRoute={plannedRoute}
         guidanceRoute={guidanceRoute}
         guidanceSteps={guidanceSteps}
-        deviceHeading={deviceHeading}
         onExpand={onExpand}
         fullscreen={fullscreen}
         height={height}

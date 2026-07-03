@@ -29,11 +29,21 @@ out-of-process, so `useTripTracking.position` is usually null — the last recor
 route point is the real "current position". Never rely on the foreground live fix
 alone for device navigation logic.
 
-## Device heading, not computed bearing
-Marker rotation prefers the live compass heading from
-`Location.watchHeadingAsync` (captured in `useTripTracking`, ACTIVE + native
-only), falling back to the route travel-direction bearing. Heading watch emits
-negative values when uncalibrated — skip those.
+## Nav-arrow rotation = route travel bearing, NOT device compass
+The nav marker rotates by the route travel-direction bearing (`headingDeg`) —
+the SAME bearing the camera uses — so on the `flat` marker the chevron always
+points forward/up along the route.
+
+**Why:** It previously used the raw device compass (`watchHeadingAsync`). The
+camera rotates the map by the travel bearing (travel-up), but the compass
+reports where the phone's top edge physically points. When the phone is mounted
+or held opposite to travel, the two disagree ~180° and the flat arrow renders
+reversed (reported from a real ride).
+
+**How to apply:** Keep the marker rotation and the camera heading on the SAME
+basis. Do not reintroduce device-compass rotation for a `flat` navigation
+marker unless the camera is also switched to compass heading. The compass watch
+was removed from `useTripTracking` (nothing consumed it).
 
 ## react-native-maps AnimatedRegion.timing type quirk
 `AnimatedRegion.timing({ latitude, longitude, ..., duration })` is correct at

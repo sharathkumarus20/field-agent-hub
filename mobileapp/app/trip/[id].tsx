@@ -337,7 +337,6 @@ export default function TripDetailScreen() {
           plannedRoute={plannedRoute}
           guidanceRoute={guidanceRoute}
           guidanceSteps={guidanceSteps}
-          deviceHeading={isActive ? tracking.heading : null}
           onExpand={() => setNavFull(true)}
         />
 
@@ -493,7 +492,6 @@ export default function TripDetailScreen() {
             plannedRoute={plannedRoute}
             guidanceRoute={guidanceRoute}
             guidanceSteps={guidanceSteps}
-            deviceHeading={isActive ? tracking.heading : null}
             fullscreen
           />
 

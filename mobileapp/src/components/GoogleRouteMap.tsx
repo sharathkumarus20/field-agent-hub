@@ -62,14 +62,6 @@ interface GoogleRouteMapProps {
    */
   guidanceSteps?: DirectionStep[] | null;
   /**
-   * Live device compass heading (degrees from north) from expo-location. When
-   * present during an active trip it rotates the navigation marker to where the
-   * device is actually facing (Google-Maps style). Null on web / when the
-   * magnetometer is unavailable, in which case the marker falls back to the
-   * travel-direction bearing computed from the route.
-   */
-  deviceHeading?: number | null;
-  /**
    * When provided, the map is a tappable preview: tapping it (or the "Fullscreen"
    * pill) calls this to open the immersive full-screen navigation view. Omitted
    * in the full-screen view itself so tapping the map there does nothing.
@@ -219,7 +211,6 @@ export function GoogleRouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
-  deviceHeading,
   onExpand,
   fullscreen = false,
   height = 280,
@@ -400,10 +391,13 @@ export function GoogleRouteMap({
   }, [active, guidanceSteps]);
   const turnKey = turnMarkers.map((t) => `${t.key}:${t.maneuver}`).join("|");
 
-  // Rotation for the navigation marker: prefer the live device compass heading
-  // (where the phone is physically pointing, Google-Maps style) and fall back to
-  // the route travel-direction bearing when no device heading is available.
-  const markerRotation = active === true ? (deviceHeading ?? headingDeg) : null;
+  // Rotation for the navigation marker: the route travel-direction bearing —
+  // i.e. where the road goes next. This is the SAME bearing the camera uses, so
+  // on the `flat` marker the arrow always points "up" / forward along the route
+  // (true Google-Maps navigation), regardless of how the phone is physically
+  // held. Using the raw device compass here reversed the arrow when the phone
+  // was mounted/held opposite to travel, so it is intentionally not used.
+  const markerRotation = active === true ? headingDeg : null;
 
   // The current-position marker shows a directional arrow while actively
   // navigating (known heading); otherwise a plain dot. Briefly re-enable marker
