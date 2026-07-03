@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -75,6 +76,8 @@ export default function TripDetailScreen() {
   const startTrip = useStartTrip(tripId);
   const endTrip = useEndTrip(tripId);
   const [busy, setBusy] = useState(false);
+  // Full-screen (Google-Maps-style) navigation view, opened by tapping the map.
+  const [navFull, setNavFull] = useState(false);
 
   const tracking = useTripTracking({
     tripId,
@@ -335,6 +338,7 @@ export default function TripDetailScreen() {
           guidanceRoute={guidanceRoute}
           guidanceSteps={guidanceSteps}
           deviceHeading={isActive ? tracking.heading : null}
+          onExpand={() => setNavFull(true)}
         />
 
         {isActive && guidance.data ? (
@@ -468,6 +472,108 @@ export default function TripDetailScreen() {
           />
         ) : null}
       </ScrollView>
+
+      {/* Full-screen navigation view (Google-Maps style) — a full-bleed map with
+          the live turn-by-turn banner, an immersive tilted camera, and a bottom
+          panel with remaining distance / ETA / progress and the End trip action. */}
+      <Modal
+        visible={navFull}
+        animationType="slide"
+        onRequestClose={() => setNavFull(false)}
+        statusBarTranslucent
+      >
+        <View style={[styles.flex, { backgroundColor: colors.background }]}>
+          <RouteMap
+            route={routeData}
+            playbackIndex={playbackIndex}
+            destination={destinationCoord}
+            origin={isPlanned ? origin : null}
+            active={isActive}
+            livePosition={livePosition}
+            plannedRoute={plannedRoute}
+            guidanceRoute={guidanceRoute}
+            guidanceSteps={guidanceSteps}
+            deviceHeading={isActive ? tracking.heading : null}
+            fullscreen
+          />
+
+          <Pressable
+            onPress={() => setNavFull(false)}
+            style={[
+              styles.navClose,
+              {
+                top: insets.top + 10,
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+            hitSlop={10}
+          >
+            <Feather name="x" size={22} color={colors.foreground} />
+          </Pressable>
+
+          <View
+            style={[
+              styles.navPanel,
+              {
+                paddingBottom: insets.bottom + 16,
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.navDest, { color: colors.foreground }]}
+              numberOfLines={1}
+            >
+              {data.destination_text}
+            </Text>
+
+            {isActive && guidance.data ? (
+              <>
+                <View style={styles.metaGrid}>
+                  <MetaItem
+                    label="Remaining distance"
+                    value={guidance.data.distance_text || "—"}
+                  />
+                  <MetaItem label="ETA" value={guidance.data.duration_text || "—"} />
+                </View>
+                <View style={[styles.track, { backgroundColor: colors.border }]}>
+                  <View
+                    style={[
+                      styles.trackFill,
+                      { backgroundColor: colors.primary, width: `${progressPct}%` },
+                    ]}
+                  />
+                </View>
+                <Text style={[styles.playbackTime, { color: colors.mutedForeground }]}>
+                  {Math.round(progressPct)}% of the way there
+                </Text>
+                <Button
+                  label="End trip"
+                  variant="destructive"
+                  onPress={handleEnd}
+                  loading={busy || endTrip.isPending}
+                  icon={
+                    <Feather name="square" size={16} color={colors.destructiveForeground} />
+                  }
+                />
+              </>
+            ) : isPlanned && directions.data ? (
+              <View style={styles.metaGrid}>
+                <MetaItem
+                  label="Route distance"
+                  value={directions.data.distance_text || "—"}
+                />
+                <MetaItem
+                  label="Estimated time"
+                  value={directions.data.duration_text || "—"}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -527,4 +633,37 @@ const styles = StyleSheet.create({
   metaLabel: { fontFamily: "Inter_400Regular", fontSize: 12 },
   metaValue: { fontFamily: "Inter_500Medium", fontSize: 15 },
   divider: { height: 1 },
+  navClose: {
+    position: "absolute",
+    left: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  navPanel: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    gap: 12,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  navDest: { fontFamily: "Inter_700Bold", fontSize: 18 },
 });

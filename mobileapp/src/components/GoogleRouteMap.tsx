@@ -10,6 +10,7 @@ import MapView, {
   type LatLng as RNLatLng,
   type Region,
 } from "react-native-maps";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
 import type { DirectionStep, RouteResponse } from "@/src/types";
@@ -68,6 +69,18 @@ interface GoogleRouteMapProps {
    * travel-direction bearing computed from the route.
    */
   deviceHeading?: number | null;
+  /**
+   * When provided, the map is a tappable preview: tapping it (or the "Fullscreen"
+   * pill) calls this to open the immersive full-screen navigation view. Omitted
+   * in the full-screen view itself so tapping the map there does nothing.
+   */
+  onExpand?: () => void;
+  /**
+   * True when rendered inside the full-screen navigation modal: the map fills its
+   * parent (no fixed height / border), the camera tilts for an immersive nav
+   * view, and the on-map overlays are offset to clear the safe-area chrome.
+   */
+  fullscreen?: boolean;
   height?: number;
 }
 
@@ -207,9 +220,12 @@ export function GoogleRouteMap({
   guidanceRoute,
   guidanceSteps,
   deviceHeading,
+  onExpand,
+  fullscreen = false,
   height = 280,
 }: GoogleRouteMapProps) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   // While the trip is active the camera follows the current position. If the
@@ -362,6 +378,28 @@ export function GoogleRouteMap({
     };
   }, [active, currentCoord, guidanceSteps]);
 
+  // Turn markers: a small maneuver arrow (left / right / U-turn / roundabout)
+  // pinned at each real turning point along the live guidance route, so the
+  // agent can see the shape of the upcoming turns on the map itself (Google-
+  // Maps style). Only meaningful turns are shown — straight / continue / merge
+  // and the depart / arrive endpoints are omitted to avoid clutter.
+  const turnMarkers = useMemo(() => {
+    if (active !== true) return [];
+    const steps = guidanceSteps ?? [];
+    const out: { key: string; coord: RNLatLng; maneuver: string }[] = [];
+    for (let i = 1; i < steps.length; i += 1) {
+      const m = steps[i].maneuver || "";
+      if (!/left|right|uturn|roundabout|rotary/i.test(m)) continue;
+      out.push({
+        key: `turn-${i}`,
+        coord: { latitude: steps[i].start_lat, longitude: steps[i].start_lng },
+        maneuver: m,
+      });
+    }
+    return out;
+  }, [active, guidanceSteps]);
+  const turnKey = turnMarkers.map((t) => `${t.key}:${t.maneuver}`).join("|");
+
   // Rotation for the navigation marker: prefer the live device compass heading
   // (where the phone is physically pointing, Google-Maps style) and fall back to
   // the route travel-direction bearing when no device heading is available.
@@ -375,7 +413,7 @@ export function GoogleRouteMap({
     setTracksView(true);
     const t = setTimeout(() => setTracksView(false), 1000);
     return () => clearTimeout(t);
-  }, [showArrow]);
+  }, [showArrow, turnKey]);
 
   // Whether the map is able to follow the current position (active trip with a
   // known position). Actual following also requires the user not to have paused
@@ -434,7 +472,9 @@ export function GoogleRouteMap({
     const camera: Parameters<MapView["animateCamera"]>[0] = {
       center: { latitude: liveLat, longitude: liveLng },
       zoom: NAV_ZOOM,
-      pitch: 0, // Flat top-down (bird's-eye) view while navigating.
+      // Full-screen navigation tilts the camera for an immersive Google-Maps
+      // "driver's" view; the inline preview stays flat top-down.
+      pitch: fullscreen ? 55 : 0,
     };
     if (liveHeading != null) camera.heading = liveHeading;
     mapRef.current?.animateCamera(camera, { duration: 700 });
@@ -446,13 +486,17 @@ export function GoogleRouteMap({
   return (
     <View
       style={[
-        styles.container,
-        {
-          height,
-          backgroundColor: colors.muted,
-          borderColor: colors.border,
-          borderRadius: colors.radius + 4,
-        },
+        fullscreen
+          ? styles.containerFull
+          : [
+              styles.container,
+              {
+                height,
+                borderColor: colors.border,
+                borderRadius: colors.radius + 4,
+              },
+            ],
+        { backgroundColor: colors.muted },
       ]}
     >
       <MapView
@@ -465,6 +509,10 @@ export function GoogleRouteMap({
           // A hand-pan pauses camera follow (Google-Maps style). Only relevant
           // while a trip is followable.
           if (canFollow) setFollowPaused(true);
+        }}
+        onPress={() => {
+          // Tapping the inline preview opens the full-screen navigation view.
+          if (onExpand && !fullscreen) onExpand();
         }}
         showsUserLocation={false}
         showsMyLocationButton={false}
@@ -562,12 +610,19 @@ export function GoogleRouteMap({
               tracksViewChanges={tracksView}
               zIndex={6}
             >
-              <View style={[styles.navArrow, { backgroundColor: colors.primary }]}>
-                <Feather
-                  name="navigation-2"
-                  size={18}
-                  color={colors.primaryForeground}
+              <View style={styles.navMarker}>
+                {/* Translucent directional beam behind the chevron (Google-Maps
+                    navigation style) — points the way the marker is facing. */}
+                <View
+                  style={[styles.navBeam, { borderBottomColor: colors.primary }]}
                 />
+                <View style={[styles.navArrow, { backgroundColor: colors.primary }]}>
+                  <Feather
+                    name="navigation-2"
+                    size={20}
+                    color={colors.primaryForeground}
+                  />
+                </View>
               </View>
             </MarkerAnimated>
           ) : (
@@ -584,6 +639,26 @@ export function GoogleRouteMap({
             </MarkerAnimated>
           )
         ) : null}
+
+        {/* Per-turn maneuver arrows pinned at each turning point along the live
+            guidance route (Google-Maps style). */}
+        {turnMarkers.map((t) => (
+          <Marker
+            key={t.key}
+            coordinate={t.coord}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={tracksView}
+            zIndex={4}
+          >
+            <View style={[styles.turnBadge, { borderColor: colors.primary }]}>
+              <Feather
+                name={maneuverIcon(t.maneuver)}
+                size={15}
+                color={colors.primary}
+              />
+            </View>
+          </Marker>
+        ))}
       </MapView>
 
       {/* Turn-by-turn banner — the upcoming maneuver (left / right / slight
@@ -591,7 +666,11 @@ export function GoogleRouteMap({
           while actively navigating so the agent isn't confused at a crossing. */}
       {nextManeuver ? (
         <View
-          style={[styles.maneuverBanner, { backgroundColor: colors.primary }]}
+          style={[
+            styles.maneuverBanner,
+            { backgroundColor: colors.primary },
+            fullscreen ? { top: insets.top + 60 } : null,
+          ]}
           pointerEvents="none"
         >
           <Feather
@@ -618,6 +697,7 @@ export function GoogleRouteMap({
           style={[
             styles.providerTag,
             { backgroundColor: colors.card, borderColor: colors.border },
+            fullscreen ? { top: insets.top + 60 } : null,
           ]}
           pointerEvents="none"
         >
@@ -638,7 +718,9 @@ export function GoogleRouteMap({
               const camera: Parameters<MapView["animateCamera"]>[0] = {
                 center: currentCoord,
                 zoom: NAV_ZOOM,
-                pitch: 0,
+                // Match the follow camera so re-centering keeps the immersive
+                // tilt in fullscreen (flat top-down inline).
+                pitch: fullscreen ? 55 : 0,
               };
               if (headingDeg != null) camera.heading = headingDeg;
               mapRef.current?.animateCamera(camera, { duration: 500 });
@@ -647,6 +729,10 @@ export function GoogleRouteMap({
           style={[
             styles.recenterBtn,
             { backgroundColor: colors.primary },
+            // In fullscreen the bottom is occupied by the screen's dynamic nav
+            // panel, so anchor the re-centre pill just below the top banner
+            // instead — never overlapping (and hiding) the panel's controls.
+            fullscreen ? { top: insets.top + 132, bottom: undefined } : null,
           ]}
           hitSlop={8}
         >
@@ -656,12 +742,80 @@ export function GoogleRouteMap({
           </Text>
         </Pressable>
       ) : null}
+
+      {/* Fullscreen affordance — tap to open the immersive navigation view. */}
+      {onExpand && !fullscreen ? (
+        <Pressable
+          onPress={onExpand}
+          style={[
+            styles.expandPill,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          hitSlop={8}
+        >
+          <Feather name="maximize-2" size={13} color={colors.foreground} />
+          <Text style={[styles.expandText, { color: colors.foreground }]}>
+            Fullscreen
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { width: "100%", overflow: "hidden", borderWidth: 1 },
+  containerFull: { flex: 1, overflow: "hidden" },
+  navMarker: {
+    width: 72,
+    height: 72,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  navBeam: {
+    position: "absolute",
+    top: 6,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 17,
+    borderRightWidth: 17,
+    borderBottomWidth: 30,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    opacity: 0.3,
+  },
+  turnBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    backgroundColor: "#ffffff",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.25,
+    shadowRadius: 2,
+    elevation: 3,
+  },
+  expandPill: {
+    position: "absolute",
+    bottom: 12,
+    right: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  expandText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
   liveOuter: {
     width: 22,
     height: 22,

@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import React, { useMemo } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import { useColors } from "@/hooks/useColors";
@@ -39,6 +39,10 @@ interface RouteMapProps {
   guidanceSteps?: DirectionStep[] | null;
   /** Live device compass heading (deg from north) to rotate the nav marker. */
   deviceHeading?: number | null;
+  /** Tap-to-open the full-screen navigation view (inline preview only). */
+  onExpand?: () => void;
+  /** True when rendered inside the full-screen navigation modal (fills parent). */
+  fullscreen?: boolean;
   height?: number;
 }
 
@@ -67,6 +71,8 @@ export function RouteMap({
   guidanceRoute,
   guidanceSteps,
   deviceHeading,
+  onExpand,
+  fullscreen,
   height = 280,
 }: RouteMapProps) {
   if (Platform.OS !== "web") {
@@ -82,6 +88,8 @@ export function RouteMap({
         guidanceRoute={guidanceRoute}
         guidanceSteps={guidanceSteps}
         deviceHeading={deviceHeading}
+        onExpand={onExpand}
+        fullscreen={fullscreen}
         height={height}
       />
     );
@@ -93,6 +101,8 @@ export function RouteMap({
       playbackIndex={playbackIndex}
       destination={destination}
       origin={origin}
+      onExpand={onExpand}
+      fullscreen={fullscreen}
       height={height}
     />
   );
@@ -112,6 +122,8 @@ function PlaceholderRouteMap({
   playbackIndex,
   destination,
   origin,
+  onExpand,
+  fullscreen,
   height = 280,
 }: RouteMapProps) {
   const colors = useColors();
@@ -174,13 +186,17 @@ function PlaceholderRouteMap({
   return (
     <View
       style={[
-        styles.container,
-        {
-          height,
-          backgroundColor: colors.muted,
-          borderColor: colors.border,
-          borderRadius: colors.radius + 4,
-        },
+        fullscreen
+          ? styles.containerFull
+          : [
+              styles.container,
+              {
+                height,
+                borderColor: colors.border,
+                borderRadius: colors.radius + 4,
+              },
+            ],
+        { backgroundColor: colors.muted },
       ]}
     >
       <Svg width="100%" height="100%" viewBox={`0 0 ${SIZE} ${SIZE}`}>
@@ -349,12 +365,39 @@ function PlaceholderRouteMap({
           Schematic route
         </Text>
       </View>
+
+      {onExpand && !fullscreen ? (
+        <Pressable
+          onPress={onExpand}
+          style={[styles.expandPill, { backgroundColor: colors.card, borderColor: colors.border }]}
+          hitSlop={8}
+        >
+          <Feather name="maximize-2" size={13} color={colors.foreground} />
+          <Text style={[styles.expandText, { color: colors.foreground }]}>
+            Fullscreen
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { width: "100%", overflow: "hidden", borderWidth: 1 },
+  containerFull: { flex: 1, overflow: "hidden" },
+  expandPill: {
+    position: "absolute",
+    bottom: 12,
+    right: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  expandText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
   empty: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
