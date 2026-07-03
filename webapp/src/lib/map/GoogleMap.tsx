@@ -10,7 +10,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { env } from "@/lib/env";
-import { loadGoogleMaps } from "@/lib/map/googleMapsLoader";
+import {
+  loadGoogleMaps,
+  isGoogleMapsAuthFailed,
+  onGoogleMapsAuthFailure,
+} from "@/lib/map/googleMapsLoader";
 import { PlaceholderMap } from "@/lib/map/PlaceholderMap";
 import type { MapViewProps } from "@/lib/map/types";
 
@@ -69,6 +73,19 @@ export function GoogleMap({
   // Initialize the map once.
   useEffect(() => {
     let cancelled = false;
+
+    // If the key was already rejected by a previous instance, skip straight to
+    // the placeholder rather than mounting another broken map.
+    if (isGoogleMapsAuthFailed()) {
+      setFailed(true);
+      return;
+    }
+    // Fall back to the placeholder if Google rejects the key at render time
+    // (invalid key / API not enabled / referrer restriction).
+    const unsubscribe = onGoogleMapsAuthFailure(() => {
+      if (!cancelled) setFailed(true);
+    });
+
     loadGoogleMaps(env.googleMapsApiKey)
       .then((maps) => {
         if (cancelled || !containerRef.current) return;
@@ -87,6 +104,7 @@ export function GoogleMap({
       });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
@@ -157,14 +175,19 @@ export function GoogleMap({
     if (center) {
       map.setCenter(center);
     } else if (hasGeometry) {
-      const ne = bounds.getNorthEast();
-      const sw = bounds.getSouthWest();
-      if (ne.equals(sw)) {
-        // Single point — fitBounds would over-zoom.
-        map.setCenter(ne);
-        map.setZoom(15);
-      } else {
-        map.fitBounds(bounds, 48);
+      // Defensive: if the Maps object is in a degraded state (e.g. key auth
+      // failure), bounds corners can be undefined — never let that crash the
+      // page (previously threw "reading 'equals'" during playback).
+      const ne = bounds.getNorthEast?.();
+      const sw = bounds.getSouthWest?.();
+      if (ne && sw && typeof ne.equals === "function") {
+        if (ne.equals(sw)) {
+          // Single point — fitBounds would over-zoom.
+          map.setCenter(ne);
+          map.setZoom(15);
+        } else {
+          map.fitBounds(bounds, 48);
+        }
       }
     }
   }, [ready, polylines, markers, center]);
