@@ -25,6 +25,7 @@ import {
   useTrip,
   useTripRoute,
 } from "@/src/hooks/queries";
+import { useNavigationLocation } from "@/src/hooks/useNavigationLocation";
 import { useTripTracking } from "@/src/hooks/useTripTracking";
 import { showAlert, showConfirm } from "@/src/lib/alert";
 import {
@@ -87,6 +88,17 @@ export default function TripDetailScreen() {
     }, []),
   });
 
+  // Display-only foreground navigation watch (native-only): a high-frequency,
+  // filtered/smoothed position + fused device heading that drives the moving
+  // marker + camera for a Google-Maps feel. It sends NO pings — the durable
+  // tracking pipeline above is untouched. On device the background service posts
+  // pings out-of-process, so `tracking.position` is usually null; this fills the
+  // gap while the screen is open and ACTIVE.
+  const nav = useNavigationLocation(!!isActive);
+  // Freshest known position: the foreground nav fix, else the last recorded GPS
+  // point (durable pings), else null.
+  const navPosition = isActive ? (nav.position ?? tracking.position) : null;
+
   // Pre-start schematic route: best-effort current position so a planned trip
   // can show "you → destination" before any GPS points exist.
   const isPlanned = trip.data?.status === "CREATED";
@@ -128,7 +140,7 @@ export default function TripDetailScreen() {
   // freshest known position is the live fix, else the latest recorded GPS point
   // (on device the background service posts pings out-of-process, so the live
   // fix is often null and we rely on the recorded point).
-  const guideAnchor = tracking.position ?? points[points.length - 1] ?? null;
+  const guideAnchor = navPosition ?? points[points.length - 1] ?? null;
   const guideAnchorLat = guideAnchor?.lat ?? null;
   const guideAnchorLng = guideAnchor?.lng ?? null;
   const [rerouteOrigin, setRerouteOrigin] = useState<LatLng | null>(null);
@@ -270,8 +282,12 @@ export default function TripDetailScreen() {
       ? directions.data.distance_meters / 1000
       : (routeData?.planned_distance_km ?? null);
 
-  // Live position drives the moving map dot + camera follow while active.
-  const livePosition = isActive ? tracking.position : null;
+  // Live position drives the moving map dot + camera follow while active. Prefer
+  // the foreground nav fix (smooth, high-frequency), fall back to the recorded
+  // GPS point. The fused device heading rotates the marker + follow camera.
+  const livePosition = navPosition;
+  const liveHeading = isActive ? nav.heading : null;
+  const liveSpeed = isActive ? nav.speed : null;
   // The actual road route to draw before the trip starts.
   const plannedRoute = isPlanned ? (directions.data?.points ?? null) : null;
   // The live road route to the destination, drawn solid while active.
@@ -334,6 +350,8 @@ export default function TripDetailScreen() {
           origin={isPlanned ? origin : null}
           active={isActive}
           livePosition={livePosition}
+          liveHeading={liveHeading}
+          liveSpeed={liveSpeed}
           plannedRoute={plannedRoute}
           guidanceRoute={guidanceRoute}
           guidanceSteps={guidanceSteps}
@@ -490,6 +508,8 @@ export default function TripDetailScreen() {
             origin={isPlanned ? origin : null}
             active={isActive}
             livePosition={livePosition}
+            liveHeading={liveHeading}
+            liveSpeed={liveSpeed}
             plannedRoute={plannedRoute}
             guidanceRoute={guidanceRoute}
             guidanceSteps={guidanceSteps}

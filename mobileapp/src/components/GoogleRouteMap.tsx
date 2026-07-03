@@ -1,5 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, {
   AnimatedRegion,
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
 import { transportIcon } from "@/src/lib/format";
+import { destinationPoint, nearestOnPolyline } from "@/src/lib/location";
 import type { DirectionStep, RouteResponse } from "@/src/types";
 
 interface MapLatLng {
@@ -42,6 +43,15 @@ interface GoogleRouteMapProps {
    * moving dot falls back to the latest route point when this is null.
    */
   livePosition?: MapLatLng | null;
+  /**
+   * Fused device travel heading (degrees, 0–360) from `useNavigationLocation`
+   * (GPS course/compass, smoothed). Rotates the live vehicle marker AND the
+   * follow camera so the agent points where they're actually going — not where
+   * the route line goes. Null falls back to the route travel-direction bearing.
+   */
+  liveHeading?: number | null;
+  /** Ground speed (m/s) of the live fix — reserved for adaptive camera tuning. */
+  liveSpeed?: number | null;
   /**
    * The actual road route (decoded Directions polyline) from the agent to the
    * destination, drawn as a solid planned line before the trip starts. When
@@ -129,9 +139,35 @@ function lookAhead(from: RNLatLng, coords: RNLatLng[]): RNLatLng | null {
   return coords.length > 0 ? coords[coords.length - 1] : null;
 }
 
-// Google-Maps-navigation zoom: close enough to read the road while moving.
-// Higher = more zoomed in (a tighter, easier-to-follow driver's view).
-const NAV_ZOOM = 18;
+// How close (metres) the agent may be to the drawn guidance line for the marker
+// to snap onto it (hiding GPS jitter). Beyond this the raw fix is shown so a
+// genuine deviation still reads as off-route and can trigger a reroute.
+const SNAP_M = 20;
+
+interface NavCameraConfig {
+  zoom: number;
+  pitch: number;
+  lookAheadM: number;
+  duration: number;
+}
+
+// Per-transport navigation camera tuning (Google-Maps style). Higher zoom = more
+// zoomed in. Walking gets a tight, gentle, near-top-down follow; fast road
+// transport pulls back and looks further ahead so the road ahead is visible.
+function navCameraConfig(transport?: string | null): NavCameraConfig {
+  switch (transport) {
+    case "WALKING":
+      return { zoom: 18.5, pitch: 45, lookAheadM: 26, duration: 1100 };
+    case "TWO_WHEELER":
+    case "THREE_WHEELER":
+      return { zoom: 18, pitch: 55, lookAheadM: 65, duration: 850 };
+    case "BUS":
+    case "METRO":
+    case "FOUR_WHEELER":
+    default:
+      return { zoom: 17.4, pitch: 58, lookAheadM: 110, duration: 800 };
+  }
+}
 
 // Feather icon for a Google Directions maneuver string ("turn-slight-left",
 // "roundabout-right", "uturn-left", …). Empty/unknown → continue straight.
@@ -215,6 +251,7 @@ export function GoogleRouteMap({
   origin,
   active,
   livePosition,
+  liveHeading,
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
@@ -288,6 +325,23 @@ export function GoogleRouteMap({
     return null;
   }, [livePosition, playbackIndex, pointCoords]);
 
+  // Displayed marker/camera coordinate: while ACTIVE, snap the raw fix onto the
+  // drawn guidance line when it's close (< SNAP_M) so the vehicle rides the road
+  // instead of jittering beside it (Google-Maps style). A genuine deviation
+  // (beyond SNAP_M) stays unsnapped so the reroute logic can react.
+  const displayCoord = useMemo<RNLatLng | null>(() => {
+    if (!currentCoord) return null;
+    if (active === true && guidanceRoute && guidanceRoute.length >= 2) {
+      const snapped = nearestOnPolyline(
+        { lat: currentCoord.latitude, lng: currentCoord.longitude },
+        guidanceRoute,
+        SNAP_M,
+      );
+      if (snapped) return { latitude: snapped.lat, longitude: snapped.lng };
+    }
+    return currentCoord;
+  }, [currentCoord, active, guidanceRoute]);
+
   // Smoothly-animated coordinate for the current-position marker so it glides
   // between GPS fixes instead of teleporting (Google-Maps style). The first
   // known position seeds it without animation; subsequent updates ease over
@@ -302,13 +356,13 @@ export function GoogleRouteMap({
   ).current;
   const regionSeeded = useRef(false);
   useEffect(() => {
-    if (!currentCoord) {
+    if (!displayCoord) {
       regionSeeded.current = false;
       return;
     }
     const next = {
-      latitude: currentCoord.latitude,
-      longitude: currentCoord.longitude,
+      latitude: displayCoord.latitude,
+      longitude: displayCoord.longitude,
       latitudeDelta: 0,
       longitudeDelta: 0,
     };
@@ -322,7 +376,7 @@ export function GoogleRouteMap({
     animatedRegion
       .timing({ ...next, duration: 900, useNativeDriver: false } as never)
       .start();
-  }, [animatedRegion, currentCoord]);
+  }, [animatedRegion, displayCoord]);
 
   // Live guidance line (solid) from the current position to the destination,
   // shown only while the trip is ACTIVE. Uses the real road polyline when
@@ -406,13 +460,18 @@ export function GoogleRouteMap({
   }, [active, guidanceSteps]);
   const turnKey = turnMarkers.map((t) => `${t.key}:${t.maneuver}`).join("|");
 
-  // Rotation for the navigation marker: the route travel-direction bearing —
-  // i.e. where the road goes next. This is the SAME bearing the camera uses, so
-  // on the `flat` marker the arrow always points "up" / forward along the route
-  // (true Google-Maps navigation), regardless of how the phone is physically
-  // held. Using the raw device compass here reversed the arrow when the phone
-  // was mounted/held opposite to travel, so it is intentionally not used.
-  const markerRotation = active === true ? headingDeg : null;
+  // Navigation heading: the DEVICE travel direction (GPS course / compass, fused
+  // + smoothed in useNavigationLocation), NOT the route polyline — so the vehicle
+  // points where the agent is actually going, even off-route. The route
+  // travel-direction bearing (headingDeg) is only a fallback for the moment
+  // before the first live heading arrives (e.g. stationary at the start).
+  const navHeading = active === true ? (liveHeading ?? headingDeg) : null;
+
+  // Rotation for the navigation marker. This is the SAME bearing the camera
+  // uses, so on the `flat` marker the vehicle stays upright / forward on screen
+  // while following (true Google-Maps navigation), regardless of how the phone
+  // is physically held.
+  const markerRotation = navHeading;
 
   // The current-position marker shows a directional arrow while actively
   // navigating (known heading); otherwise a plain dot. Briefly re-enable marker
@@ -470,24 +529,56 @@ export function GoogleRouteMap({
     }
   }, [ready, canFollow, fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Follow the live position (navigation style) while tracking is active:
-  // recentre on the agent, zoom in close, and rotate the map so the travel
-  // direction points up (Google-Maps / Rapido style).
-  const liveLat = following ? currentCoord?.latitude : undefined;
-  const liveLng = following ? currentCoord?.longitude : undefined;
-  const liveHeading = following ? (headingDeg ?? undefined) : undefined;
+  // Per-transport navigation camera tuning, memoised so the follow effect and
+  // re-centre share one definition and don't re-fire every render.
+  const cfg = useMemo(() => navCameraConfig(transport), [transport]);
+
+  // Build the follow camera for a base position + travel heading: a look-ahead
+  // centre offset ahead of the agent (so the marker sits in the lower third,
+  // Google-Maps style), a per-transport zoom, and a tilted pitch for a
+  // perspective "driver's" view. Fullscreen nudges the pitch up and looks
+  // further ahead for immersion.
+  const navCamera = useCallback(
+    (
+      base: RNLatLng,
+      heading: number | null,
+    ): Parameters<MapView["animateCamera"]>[0] => {
+      const pitch = fullscreen ? Math.min(60, cfg.pitch + 5) : cfg.pitch;
+      const lookAheadM = fullscreen ? cfg.lookAheadM : cfg.lookAheadM * 0.55;
+      let center: RNLatLng = base;
+      if (heading != null) {
+        const p = destinationPoint(
+          { lat: base.latitude, lng: base.longitude },
+          heading,
+          lookAheadM,
+        );
+        center = { latitude: p.lat, longitude: p.lng };
+      }
+      const cam: Parameters<MapView["animateCamera"]>[0] = {
+        center,
+        zoom: cfg.zoom,
+        pitch,
+      };
+      if (heading != null) cam.heading = heading;
+      return cam;
+    },
+    [cfg, fullscreen],
+  );
+
+  // Follow the live position (navigation style) while tracking is active: keep
+  // re-centring on the agent (via the snapped display coordinate) with the
+  // travel direction pointing up. The animation duration is per-transport so a
+  // walking follow eases more gently than a fast drive.
+  const followLat = following ? displayCoord?.latitude : undefined;
+  const followLng = following ? displayCoord?.longitude : undefined;
+  const camHeading = following ? (navHeading ?? undefined) : undefined;
   useEffect(() => {
-    if (!ready || !following || liveLat == null || liveLng == null) return;
-    const camera: Parameters<MapView["animateCamera"]>[0] = {
-      center: { latitude: liveLat, longitude: liveLng },
-      zoom: NAV_ZOOM,
-      // Full-screen navigation tilts the camera for an immersive Google-Maps
-      // "driver's" view; the inline preview stays flat top-down.
-      pitch: fullscreen ? 55 : 0,
-    };
-    if (liveHeading != null) camera.heading = liveHeading;
-    mapRef.current?.animateCamera(camera, { duration: 700 });
-  }, [ready, following, liveLat, liveLng, liveHeading]);
+    if (!ready || !following || followLat == null || followLng == null) return;
+    mapRef.current?.animateCamera(
+      navCamera({ latitude: followLat, longitude: followLng }, camHeading ?? null),
+      { duration: cfg.duration },
+    );
+  }, [ready, following, followLat, followLng, camHeading, navCamera, cfg.duration]);
 
   const showCurrent =
     currentCoord != null && (active === true || pointCoords.length > 0);
@@ -725,16 +816,12 @@ export function GoogleRouteMap({
         <Pressable
           onPress={() => {
             setFollowPaused(false);
-            if (currentCoord) {
-              const camera: Parameters<MapView["animateCamera"]>[0] = {
-                center: currentCoord,
-                zoom: NAV_ZOOM,
-                // Match the follow camera so re-centering keeps the immersive
-                // tilt in fullscreen (flat top-down inline).
-                pitch: fullscreen ? 55 : 0,
-              };
-              if (headingDeg != null) camera.heading = headingDeg;
-              mapRef.current?.animateCamera(camera, { duration: 500 });
+            if (displayCoord) {
+              // Re-use the shared follow camera (per-transport look-ahead / zoom
+              // / tilt) so re-centring lands exactly where the follow would.
+              mapRef.current?.animateCamera(navCamera(displayCoord, navHeading), {
+                duration: 500,
+              });
             }
           }}
           style={[

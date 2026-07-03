@@ -28,6 +28,14 @@ interface RouteMapProps {
   active?: boolean;
   /** Freshest live GPS fix when the foreground watch is running (optional). */
   livePosition?: MapLatLng | null;
+  /**
+   * Fused device travel heading (degrees, 0–360) for the live marker + camera.
+   * Comes from `useNavigationLocation` (GPS course/compass), NOT the route line,
+   * so the navigation arrow points where the agent is actually going.
+   */
+  liveHeading?: number | null;
+  /** Ground speed (m/s) of the live fix — reserved for adaptive camera tuning. */
+  liveSpeed?: number | null;
   /** Actual road route (decoded Directions polyline) to the destination. */
   plannedRoute?: MapLatLng[] | null;
   /**
@@ -71,6 +79,8 @@ export function RouteMap({
   origin,
   active,
   livePosition,
+  liveHeading,
+  liveSpeed,
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
@@ -88,6 +98,8 @@ export function RouteMap({
         origin={origin}
         active={active}
         livePosition={livePosition}
+        liveHeading={liveHeading}
+        liveSpeed={liveSpeed}
         plannedRoute={plannedRoute}
         guidanceRoute={guidanceRoute}
         guidanceSteps={guidanceSteps}

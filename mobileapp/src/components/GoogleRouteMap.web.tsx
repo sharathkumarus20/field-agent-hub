@@ -20,6 +20,8 @@ interface GoogleRouteMapProps {
   origin?: MapLatLng | null;
   active?: boolean;
   livePosition?: MapLatLng | null;
+  liveHeading?: number | null;
+  liveSpeed?: number | null;
   plannedRoute?: MapLatLng[] | null;
   guidanceRoute?: MapLatLng[] | null;
   guidanceSteps?: DirectionStep[] | null;

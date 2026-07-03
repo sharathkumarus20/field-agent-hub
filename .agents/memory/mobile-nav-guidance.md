@@ -29,21 +29,53 @@ out-of-process, so `useTripTracking.position` is usually null — the last recor
 route point is the real "current position". Never rely on the foreground live fix
 alone for device navigation logic.
 
-## Nav-arrow rotation = route travel bearing, NOT device compass
-The nav marker rotates by the route travel-direction bearing (`headingDeg`) —
-the SAME bearing the camera uses — so on the `flat` marker the chevron always
-points forward/up along the route.
+## Nav heading = FUSED DEVICE heading (primary), route bearing = fallback only
+The nav marker AND the follow camera use `navHeading = liveHeading ?? headingDeg`
+where `liveHeading` is a fused DEVICE travel heading and `headingDeg` (route
+travel-direction bearing) is only the fallback before the first device fix. The
+marker rotation and camera heading are ALWAYS the same value, so on the `flat`
+marker the vehicle stays upright/forward while following (they cancel).
 
-**Why:** It previously used the raw device compass (`watchHeadingAsync`). The
-camera rotates the map by the travel bearing (travel-up), but the compass
-reports where the phone's top edge physically points. When the phone is mounted
-or held opposite to travel, the two disagree ~180° and the flat arrow renders
-reversed (reported from a real ride).
+**Why:** A display-only foreground watch (`useNavigationLocation`, native-only)
+now fuses GPS course-over-ground (when speed ≥ ~1.2 m/s) → movement bearing →
+magnetometer compass, exponentially smoothed (alpha≈0.25). This makes the arrow
+reflect where the agent is actually pointing/going even off-route, which the
+pure route-bearing approach could not. The invariant that broke a real ride was
+using the RAW compass for marker rotation while the camera used travel bearing —
+they disagreed ~180° when the phone was mounted opposite to travel and the arrow
+reversed. Fusing + keeping marker and camera on ONE basis fixes both.
 
-**How to apply:** Keep the marker rotation and the camera heading on the SAME
-basis. Do not reintroduce device-compass rotation for a `flat` navigation
-marker unless the camera is also switched to compass heading. The compass watch
-was removed from `useTripTracking` (nothing consumed it).
+**How to apply:** Keep marker rotation and camera heading on the SAME value.
+Never rotate a `flat` marker by raw compass while the camera uses a different
+basis. Route bearing is a legitimate FALLBACK (stationary at start), not the
+primary source.
+
+## Display-only nav watch must never touch the ping pipeline
+`useNavigationLocation` exists purely to drive the map (smooth marker + camera).
+It runs a high-frequency foreground `watchPositionAsync(BestForNavigation)` +
+compass, filters noise (reject accuracy > ~45 m once seeded, reject jumps
+> ~60 m/s), and throttles emits (~2.5 m / ~4°). It sends NO pings.
+
+**Why:** The durable trip pings are owned solely by `useTripTracking` (a
+background TaskManager service posting out-of-process). Mixing a second location
+consumer into that pipeline risks duplicate/rogue pings. On device the
+foreground fix is usually null, so nav position feeds display only; the reroute
+anchor still prefers it (`nav.position ?? tracking.position`) but off-route math
+reads the RAW position, never the snapped display coordinate.
+
+**How to apply:** Keep any future nav-feel improvements in a display-only hook.
+It reads permission (polls `getForegroundPermissionsAsync` a few times so it arms
+after `useTripTracking` prompts — never prompts itself) and must never call ping
+/ background-task APIs.
+
+## Snap-to-road is presentation-only (must not suppress reroute)
+`GoogleRouteMap` snaps the displayed marker/camera coordinate onto the guidance
+polyline when within ~20 m (`nearestOnPolyline`, returns null beyond that) to
+hide GPS jitter. The off-route reroute check in `trip/[id].tsx` uses the RAW
+position, not the snapped one, so a genuine deviation still triggers a reroute.
+
+**How to apply:** Never feed a snapped/display coordinate into deviation or
+distance-covered logic — snapping would mask real drift.
 
 ## react-native-maps AnimatedRegion.timing type quirk
 `AnimatedRegion.timing({ latitude, longitude, ..., duration })` is correct at

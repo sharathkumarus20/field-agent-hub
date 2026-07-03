@@ -1,0 +1,156 @@
+The navigation experience during an active trip must be redesigned to behave as closely as possible to the Google Maps navigation experience while remaining compatible with Expo.
+
+Current problems:
+- The map sometimes rotates incorrectly.
+- The vehicle/arrow points in the wrong direction.
+- The route appears reversed or upside down.
+- The marker jumps between GPS updates.
+- The camera does not continuously follow the user.
+- Walking and driving navigation do not feel natural.
+
+Implement the following improvements.
+
+1. Navigation Camera
+
+The camera must continuously follow the user's current position.
+
+Always keep the user's location approximately in the lower third of the screen instead of the center so that more of the road ahead is visible.
+
+Smoothly animate every camera movement.
+
+Do not abruptly rotate or zoom the camera.
+
+Maintain a realistic zoom level that adjusts based on transport mode.
+
+2. Heading-Based Navigation
+
+Use the device heading/course from Expo Location.
+
+Rotate the vehicle marker using the heading.
+
+Do NOT rotate based on the route polyline.
+
+If heading accuracy is poor, intelligently combine GPS bearing with compass heading.
+
+Prevent rapid heading changes using smoothing.
+
+3. Marker Animation
+
+Animate marker movement between GPS updates.
+
+Never teleport the marker.
+
+Interpolate positions for smooth movement.
+
+Movement should resemble Uber/Rapido.
+
+4. Camera Rotation
+
+When navigation starts:
+
+Rotate the camera so the direction of travel is always toward the top of the screen.
+
+The road ahead should always remain visible.
+
+If the user turns left or right:
+
+Smoothly rotate the camera.
+
+Never suddenly flip the map by 180°.
+
+5. GPS Noise Filtering
+
+Ignore inaccurate GPS points.
+
+Discard large jumps caused by GPS drift.
+
+Smooth location updates before displaying them.
+
+Snap the displayed position to the road when possible.
+
+6. Route Following
+
+The vehicle should stay on the displayed route whenever GPS accuracy allows.
+
+If the user deviates significantly from the planned route:
+
+Automatically request a new route.
+
+Animate the updated route without visual glitches.
+
+7. Walking Mode
+
+Walking navigation should:
+
+Use slower camera movement.
+
+Use lower zoom.
+
+Handle frequent direction changes smoothly.
+
+Avoid excessive map rotation caused by compass jitter.
+
+8. Vehicle Modes
+
+Adjust camera behavior depending on transportation mode.
+
+Walking:
+- Lower speed prediction
+- Less aggressive rotation
+- Higher zoom
+
+Bike:
+- Medium zoom
+- Faster camera updates
+
+Car/Taxi/Four Wheeler:
+- Higher look-ahead distance
+- Faster camera animation
+- Wider zoom
+
+9. Camera Updates
+
+Update the camera continuously while travelling.
+
+Do not recreate the map.
+
+Do not reset the camera on every GPS update.
+
+Animate to the new camera position instead.
+
+10. Route Display
+
+Display:
+
+- Current route
+- Remaining route
+- Destination marker
+- Current user location
+- Current heading
+
+The remaining route should always appear ahead of the user.
+
+11. GPS Update Logic
+
+Use high accuracy location updates.
+
+Only update the UI when movement exceeds a reasonable distance threshold or heading changes meaningfully.
+
+Avoid excessive re-rendering.
+
+12. Overall Behaviour
+
+The navigation should feel similar to Google Maps navigation.
+
+The user should always perceive:
+
+- moving forward,
+- the arrow pointing in the direction of travel,
+- the map following naturally,
+- smooth camera animation,
+- smooth marker movement,
+- proper left/right turns,
+- no backwards movement,
+- no upside-down navigation.
+
+The implementation must remain fully compatible with Expo and use Expo Location for GPS tracking.
