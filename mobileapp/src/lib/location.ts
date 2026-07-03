@@ -16,6 +16,10 @@ export interface LatLng {
 }
 
 const WEB_TIMEOUT_MS = 8000;
+// Native fixes can hang indefinitely while the GPS warms up (cold start, indoors,
+// weak signal). Cap the wait so callers never spin forever; on timeout we fall
+// back to the OS's last-known position.
+const NATIVE_TIMEOUT_MS = 12000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -49,15 +53,36 @@ export async function getCurrentLocation(): Promise<LatLng> {
     throw new Error("Location permission is required.");
   }
 
-  const request = Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-  });
-  // Browsers can leave a geolocation request pending indefinitely (e.g. a
-  // sandboxed iframe that never resolves the permission) — cap the wait so
-  // flows that are best-effort can move on.
-  const pos =
-    Platform.OS === "web" ? await withTimeout(request, WEB_TIMEOUT_MS) : await request;
-  return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  if (Platform.OS === "web") {
+    // Browsers can leave a geolocation request pending indefinitely (e.g. a
+    // sandboxed iframe that never resolves the permission) — cap the wait so
+    // flows that are best-effort can move on.
+    const pos = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+      WEB_TIMEOUT_MS,
+    );
+    return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  }
+
+  // Native: request a fresh fix but race it against a timeout, because
+  // getCurrentPositionAsync can otherwise hang forever waiting for the GPS to
+  // warm up. `Balanced` acquires a usable fix far faster than `High` and is
+  // plenty accurate for an origin / distance estimate. If the fresh fix times
+  // out, fall back to the OS's last-known position so the UI never spins
+  // indefinitely.
+  try {
+    const pos = await withTimeout(
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      NATIVE_TIMEOUT_MS,
+    );
+    return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+  } catch (err) {
+    const last = await Location.getLastKnownPositionAsync();
+    if (last) {
+      return { lat: last.coords.latitude, lng: last.coords.longitude };
+    }
+    throw err;
+  }
 }
 
 /** Best-effort variant: resolves to null instead of throwing. */
