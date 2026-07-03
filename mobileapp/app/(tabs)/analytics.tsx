@@ -1,20 +1,12 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useColors } from "@/hooks/useColors";
 import { DateRangePickerModal } from "@/src/components/DateRangePickerModal";
-import { Badge } from "@/src/components/ui/Badge";
 import { Card } from "@/src/components/ui/Card";
+import { FilterChip } from "@/src/components/ui/FilterChip";
 import { ScreenContainer } from "@/src/components/ui/ScreenContainer";
 import { useMyOverview } from "@/src/hooks/queries";
 import {
@@ -24,65 +16,7 @@ import {
   formatRangeLabel,
   presetRange,
 } from "@/src/lib/date-range";
-import {
-  TRANSPORT_OPTIONS,
-  TRIP_STATUS_META,
-  formatDateTime,
-  formatDistanceKm,
-  transportLabel,
-} from "@/src/lib/format";
 import { useAuth } from "@/src/store/auth-context";
-import type { TripSummaryItem } from "@/src/types";
-
-// ---- Status quick filters for the Recent Trips list ----
-type StatusFilterKey =
-  | "all"
-  | "assigned"
-  | "self"
-  | "pending"
-  | "active"
-  | "completed"
-  | "cancelled";
-
-const STATUS_FILTERS: { key: StatusFilterKey; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "assigned", label: "Assigned" },
-  { key: "self", label: "My Trips" },
-  { key: "pending", label: "Pending" },
-  { key: "active", label: "Active" },
-  { key: "completed", label: "Completed" },
-  { key: "cancelled", label: "Cancelled" },
-];
-
-function matchesStatusFilter(
-  item: TripSummaryItem,
-  key: StatusFilterKey,
-): boolean {
-  switch (key) {
-    case "all":
-      return true;
-    case "assigned":
-      return item.source === "ASSIGNED";
-    case "self":
-      return item.source === "SELF";
-    case "pending":
-      return item.status === "CREATED";
-    case "active":
-      return item.status === "ACTIVE";
-    case "completed":
-      return item.status === "COMPLETED";
-    case "cancelled":
-      return item.status === "CANCELLED";
-  }
-}
-
-function transportIcon(
-  mode: string,
-): keyof typeof MaterialCommunityIcons.glyphMap {
-  const match = TRANSPORT_OPTIONS.find((o) => o.value === mode);
-  return (match?.icon ??
-    "map-marker") as keyof typeof MaterialCommunityIcons.glyphMap;
-}
 
 // ---- Small presentational building blocks ----
 
@@ -108,39 +42,6 @@ function StatTile({
         {label}
       </Text>
     </Card>
-  );
-}
-
-function Chip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  const colors = useColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[
-        styles.chip,
-        {
-          backgroundColor: active ? colors.primary : colors.card,
-          borderColor: active ? colors.primary : colors.border,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          styles.chipText,
-          { color: active ? colors.primaryForeground : colors.mutedForeground },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -208,91 +109,6 @@ function SplitColumn({
   );
 }
 
-function TripRow({ item }: { item: TripSummaryItem }) {
-  const colors = useColors();
-  const meta = TRIP_STATUS_META[item.status];
-  return (
-    <Pressable
-      onPress={() => router.push(`/trip/${item.id}`)}
-      style={({ pressed }) => [
-        styles.tripRow,
-        { borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
-      ]}
-    >
-      <View style={[styles.tripIcon, { backgroundColor: colors.accent }]}>
-        <MaterialCommunityIcons
-          name={transportIcon(item.mode_of_transport)}
-          size={20}
-          color={colors.accentForeground}
-        />
-      </View>
-      <View style={styles.tripBody}>
-        <Text
-          style={[styles.tripDest, { color: colors.foreground }]}
-          numberOfLines={1}
-        >
-          {item.destination_text || "Untitled trip"}
-        </Text>
-        <Text
-          style={[styles.tripMeta, { color: colors.mutedForeground }]}
-          numberOfLines={1}
-        >
-          {transportLabel(item.mode_of_transport)} ·{" "}
-          {formatDistanceKm(item.distance_km)} ·{" "}
-          {formatDateTime(item.started_at ?? item.created_at)}
-        </Text>
-        <View style={styles.tripTags}>
-          <View
-            style={[
-              styles.sourceTag,
-              {
-                backgroundColor:
-                  item.source === "ASSIGNED" ? colors.accent : colors.muted,
-              },
-            ]}
-          >
-            <Feather
-              name={item.source === "ASSIGNED" ? "user-check" : "user"}
-              size={11}
-              color={
-                item.source === "ASSIGNED"
-                  ? colors.accentForeground
-                  : colors.mutedForeground
-              }
-            />
-            <Text
-              style={[
-                styles.sourceTagText,
-                {
-                  color:
-                    item.source === "ASSIGNED"
-                      ? colors.accentForeground
-                      : colors.mutedForeground,
-                },
-              ]}
-            >
-              {item.source === "ASSIGNED"
-                ? item.assigned_by
-                  ? `By ${item.assigned_by}`
-                  : "Assigned"
-                : "My trip"}
-            </Text>
-          </View>
-        </View>
-      </View>
-      <View style={styles.tripRight}>
-        <Badge label={meta.label} tone={meta.tone} />
-        <View style={styles.viewDetails}>
-          <Text style={[styles.viewDetailsText, { color: colors.primary }]}>
-            View
-          </Text>
-          <Feather name="chevron-right" size={14} color={colors.primary} />
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
 // ---- Screen ----
 
 export default function AnalyticsScreen() {
@@ -303,8 +119,6 @@ export default function AnalyticsScreen() {
   const [customFrom, setCustomFrom] = useState<Date | null>(null);
   const [customTo, setCustomTo] = useState<Date | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
 
   const range = useMemo(() => {
     if (preset === "custom") {
@@ -326,25 +140,6 @@ export default function AnalyticsScreen() {
   const performance = data?.performance;
   const assigned = data?.assigned;
   const myTrips = data?.my_trips;
-  const trips = useMemo(() => data?.trips ?? [], [data?.trips]);
-
-  const filteredTrips = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return trips.filter((t) => {
-      if (!matchesStatusFilter(t, statusFilter)) return false;
-      if (!q) return true;
-      const haystack = [
-        t.destination_text,
-        t.customer_name ?? "",
-        transportLabel(t.mode_of_transport),
-        t.assigned_by ?? "",
-        TRIP_STATUS_META[t.status].label,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [trips, search, statusFilter]);
 
   const handlePreset = (key: DatePresetKey) => {
     if (key === "custom") {
@@ -383,29 +178,6 @@ export default function AnalyticsScreen() {
         </Text>
       </View>
 
-      {/* Search */}
-      <View
-        style={[
-          styles.searchBar,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <Feather name="search" size={18} color={colors.mutedForeground} />
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search trips, customers, admins…"
-          placeholderTextColor={colors.mutedForeground}
-          style={[styles.searchInput, { color: colors.foreground }]}
-          returnKeyType="search"
-        />
-        {search.length > 0 ? (
-          <Pressable onPress={() => setSearch("")} hitSlop={8}>
-            <Feather name="x-circle" size={18} color={colors.mutedForeground} />
-          </Pressable>
-        ) : null}
-      </View>
-
       {/* Date presets */}
       <ScrollView
         horizontal
@@ -414,7 +186,7 @@ export default function AnalyticsScreen() {
         style={styles.chipScroll}
       >
         {DATE_PRESETS.map((p) => (
-          <Chip
+          <FilterChip
             key={p.key}
             label={presetLabel(p.key, p.label)}
             active={preset === p.key}
@@ -553,7 +325,7 @@ export default function AnalyticsScreen() {
           </Card>
 
           {/* Performance summary */}
-          <Card style={styles.section}>
+          <Card style={styles.lastSection}>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
               Performance summary
             </Text>
@@ -593,51 +365,6 @@ export default function AnalyticsScreen() {
               icon="alert-triangle"
             />
           </Card>
-
-          {/* Recent trips */}
-          <View style={styles.recentHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              Recent trips
-            </Text>
-            <Text style={[styles.countPill, { color: colors.mutedForeground }]}>
-              {filteredTrips.length}
-            </Text>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipRow}
-            style={styles.chipScroll}
-          >
-            {STATUS_FILTERS.map((f) => (
-              <Chip
-                key={f.key}
-                label={f.label}
-                active={statusFilter === f.key}
-                onPress={() => setStatusFilter(f.key)}
-              />
-            ))}
-          </ScrollView>
-
-          <View style={styles.tripList}>
-            {filteredTrips.length === 0 ? (
-              <Card>
-                <View style={styles.empty}>
-                  <Feather
-                    name="inbox"
-                    size={24}
-                    color={colors.mutedForeground}
-                  />
-                  <Text style={[styles.muted, { color: colors.mutedForeground }]}>
-                    No trips match your filters.
-                  </Text>
-                </View>
-              </Card>
-            ) : (
-              filteredTrips.map((t) => <TripRow key={t.id} item={t} />)
-            )}
-          </View>
         </>
       )}
 
@@ -662,27 +389,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: "Inter_700Bold", fontSize: 24 },
   subtitle: { fontFamily: "Inter_400Regular", fontSize: 14, marginTop: 2 },
 
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    height: 48,
-    marginBottom: 12,
-  },
-  searchInput: { flex: 1, fontFamily: "Inter_400Regular", fontSize: 15 },
-
   chipScroll: { marginBottom: 14, marginHorizontal: -16 },
   chipRow: { gap: 8, paddingHorizontal: 16 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  chipText: { fontFamily: "Inter_600SemiBold", fontSize: 13 },
 
   statsRow: { flexDirection: "row", gap: 12, marginBottom: 12 },
   stat: { flex: 1, gap: 6, alignItems: "flex-start" },
@@ -697,6 +405,7 @@ const styles = StyleSheet.create({
   statLabel: { fontFamily: "Inter_400Regular", fontSize: 11 },
 
   section: { gap: 10, marginTop: 4, marginBottom: 4 },
+  lastSection: { gap: 10, marginTop: 4, marginBottom: 100 },
   sectionTitle: {
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
@@ -744,48 +453,6 @@ const styles = StyleSheet.create({
   metricLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
   metricLabel: { fontFamily: "Inter_400Regular", fontSize: 14 },
   metricValue: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-
-  recentHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 12,
-    marginBottom: 10,
-  },
-  countPill: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-
-  tripList: { gap: 10, marginBottom: 100 },
-  tripRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderRadius: 14,
-  },
-  tripIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tripBody: { flex: 1, gap: 3 },
-  tripDest: { fontFamily: "Inter_600SemiBold", fontSize: 15 },
-  tripMeta: { fontFamily: "Inter_400Regular", fontSize: 12 },
-  tripTags: { flexDirection: "row", marginTop: 2 },
-  sourceTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  sourceTagText: { fontFamily: "Inter_500Medium", fontSize: 11 },
-  tripRight: { alignItems: "flex-end", gap: 8 },
-  viewDetails: { flexDirection: "row", alignItems: "center", gap: 2 },
-  viewDetailsText: { fontFamily: "Inter_600SemiBold", fontSize: 12 },
 
   muted: { fontFamily: "Inter_400Regular", fontSize: 14 },
   empty: { alignItems: "center", gap: 8, paddingVertical: 16 },
