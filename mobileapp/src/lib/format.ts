@@ -28,6 +28,14 @@ export function transportTravelMode(
   }
 }
 
+// MaterialCommunityIcons glyph name for a transport option, used to badge the
+// live navigation marker with the chosen vehicle (Google-Maps style). Falls
+// back to a directional chevron for unknown modes.
+export function transportIcon(value: string): string {
+  const match = TRANSPORT_OPTIONS.find((o) => o.value === value);
+  return match?.icon ?? "navigation-variant";
+}
+
 export function transportLabel(value: string): string {
   const match = TRANSPORT_OPTIONS.find((o) => o.value === value);
   if (match) return match.label;

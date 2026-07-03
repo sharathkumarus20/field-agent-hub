@@ -337,6 +337,7 @@ export default function TripDetailScreen() {
           plannedRoute={plannedRoute}
           guidanceRoute={guidanceRoute}
           guidanceSteps={guidanceSteps}
+          transport={trip.data?.mode_of_transport}
           onExpand={() => setNavFull(true)}
         />
 
@@ -492,6 +493,7 @@ export default function TripDetailScreen() {
             plannedRoute={plannedRoute}
             guidanceRoute={guidanceRoute}
             guidanceSteps={guidanceSteps}
+            transport={trip.data?.mode_of_transport}
             fullscreen
           />
 

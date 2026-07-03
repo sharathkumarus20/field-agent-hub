@@ -1,4 +1,4 @@
-import { Feather } from "@expo/vector-icons";
+import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import MapView, {
@@ -13,6 +13,7 @@ import MapView, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
+import { transportIcon } from "@/src/lib/format";
 import type { DirectionStep, RouteResponse } from "@/src/types";
 
 interface MapLatLng {
@@ -54,6 +55,12 @@ interface GoogleRouteMapProps {
    * the current position to the destination is used as a fallback.
    */
   guidanceRoute?: MapLatLng[] | null;
+  /**
+   * Selected mode of transport (e.g. FOUR_WHEELER, WALKING). Badges the moving
+   * navigation marker with the matching vehicle icon and, for WALKING, draws the
+   * planned / guidance route as a dotted line (Google-Maps style).
+   */
+  transport?: string | null;
   /**
    * Per-step turn maneuvers for the live guidance route (from the Directions
    * proxy). Drives the turn-by-turn banner shown while ACTIVE, announcing the
@@ -211,12 +218,20 @@ export function GoogleRouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
+  transport,
   onExpand,
   fullscreen = false,
   height = 280,
 }: GoogleRouteMapProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  // Walking routes render as a dotted line (Google-Maps style); every other
+  // mode stays solid. The moving marker is badged with the chosen vehicle icon.
+  const walking = transport === "WALKING";
+  const transportIconName = transportIcon(
+    transport ?? "",
+  ) as keyof typeof MaterialCommunityIcons.glyphMap;
+  const WALK_DASH = [2, 12];
   const mapRef = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   // While the trip is active the camera follows the current position. If the
@@ -521,6 +536,7 @@ export function GoogleRouteMap({
             coordinates={plannedCoords}
             strokeColor={colors.primary}
             strokeWidth={6}
+            lineDashPattern={walking ? WALK_DASH : undefined}
           />
         ) : null}
 
@@ -531,6 +547,7 @@ export function GoogleRouteMap({
             strokeColor={colors.primary}
             strokeWidth={6}
             zIndex={2}
+            lineDashPattern={walking ? WALK_DASH : undefined}
           />
         ) : null}
 
@@ -611,8 +628,8 @@ export function GoogleRouteMap({
                   style={[styles.navBeam, { borderBottomColor: colors.primary }]}
                 />
                 <View style={[styles.navArrow, { backgroundColor: colors.primary }]}>
-                  <Feather
-                    name="navigation-2"
+                  <MaterialCommunityIcons
+                    name={transportIconName}
                     size={20}
                     color={colors.primaryForeground}
                   />

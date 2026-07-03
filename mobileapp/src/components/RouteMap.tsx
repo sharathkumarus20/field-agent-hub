@@ -37,6 +37,12 @@ interface RouteMapProps {
   guidanceRoute?: MapLatLng[] | null;
   /** Per-step turn maneuvers for the live guidance route (turn-by-turn banner). */
   guidanceSteps?: DirectionStep[] | null;
+  /**
+   * Selected mode of transport (e.g. FOUR_WHEELER, WALKING). Badges the live
+   * navigation marker with the matching vehicle icon and, for WALKING, draws the
+   * route as a dotted line (Google-Maps style).
+   */
+  transport?: string | null;
   /** Tap-to-open the full-screen navigation view (inline preview only). */
   onExpand?: () => void;
   /** True when rendered inside the full-screen navigation modal (fills parent). */
@@ -68,6 +74,7 @@ export function RouteMap({
   plannedRoute,
   guidanceRoute,
   guidanceSteps,
+  transport,
   onExpand,
   fullscreen,
   height = 280,
@@ -84,6 +91,7 @@ export function RouteMap({
         plannedRoute={plannedRoute}
         guidanceRoute={guidanceRoute}
         guidanceSteps={guidanceSteps}
+        transport={transport}
         onExpand={onExpand}
         fullscreen={fullscreen}
         height={height}
@@ -97,6 +105,7 @@ export function RouteMap({
       playbackIndex={playbackIndex}
       destination={destination}
       origin={origin}
+      transport={transport}
       onExpand={onExpand}
       fullscreen={fullscreen}
       height={height}
@@ -118,11 +127,14 @@ function PlaceholderRouteMap({
   playbackIndex,
   destination,
   origin,
+  transport,
   onExpand,
   fullscreen,
   height = 280,
 }: RouteMapProps) {
   const colors = useColors();
+  // Walking routes are drawn dotted (Google-Maps style); all others stay solid.
+  const walking = transport === "WALKING";
 
   const SIZE = 1000; // SVG viewBox is a 1000x1000 square; container scales it.
 
@@ -229,6 +241,7 @@ function PlaceholderRouteMap({
             stroke={colors.primary}
             strokeWidth={6}
             strokeLinecap="round"
+            strokeDasharray={walking ? "2 16" : undefined}
             opacity={0.9}
           />
         ) : null}
