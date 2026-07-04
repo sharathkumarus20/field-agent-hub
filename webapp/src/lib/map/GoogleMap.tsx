@@ -128,13 +128,24 @@ export function GoogleMap({
         bounds.extend(p);
         hasGeometry = true;
       });
+      const planned = pl.variant === "planned";
       const untracked = pl.variant === "untracked";
       const line = new maps.Polyline(
-        untracked
+        planned
+          ? {
+              path: pl.path,
+              map,
+              strokeColor: COLORS.tracked,
+              strokeOpacity: 0.4,
+              strokeWeight: 4,
+              zIndex: 1,
+            }
+          : untracked
           ? {
               path: pl.path,
               map,
               strokeOpacity: 0,
+              zIndex: 2,
               icons: [
                 {
                   icon: {
@@ -154,6 +165,7 @@ export function GoogleMap({
               strokeColor: COLORS.tracked,
               strokeOpacity: 1,
               strokeWeight: 5,
+              zIndex: 3,
             },
       );
       staticOverlaysRef.current.push(line);

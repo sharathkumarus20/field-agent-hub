@@ -155,6 +155,7 @@ export function PlaceholderMap({
             const d = pl.pts
               .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`)
               .join(" ");
+            const planned = pl.variant === "planned";
             const untracked = pl.variant === "untracked";
             return (
               <path
@@ -162,11 +163,13 @@ export function PlaceholderMap({
                 d={d}
                 fill="none"
                 stroke={untracked ? "hsl(0 75% 55%)" : "hsl(221 83% 53%)"}
-                strokeWidth={untracked ? 3 : 4}
+                strokeWidth={planned ? 3 : untracked ? 3 : 4}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeDasharray={untracked ? "2 10" : undefined}
-                opacity={untracked ? 0.9 : 1}
+                strokeDasharray={
+                  planned ? "1 8" : untracked ? "2 10" : undefined
+                }
+                opacity={planned ? 0.4 : untracked ? 0.9 : 1}
               />
             );
           })}

@@ -56,13 +56,26 @@ export default function TripDetail() {
     ? { lat: points[playbackIndex].lat, lng: points[playbackIndex].lng }
     : null;
 
-  const polylines: MapPolyline[] = segments.map(seg => ({
-    path: [
-      { lat: seg.start.lat, lng: seg.start.lng },
-      { lat: seg.end.lat, lng: seg.end.lng }
-    ],
-    variant: seg.type as "tracked" | "untracked"
-  }));
+  const plannedRoute = routeData?.planned_route ?? [];
+  const polylines: MapPolyline[] = [];
+  // Draw the planned start→destination road route first (underneath) so the
+  // intended route is always visible — even for trips with sparse or no GPS
+  // coverage. Tracked/untracked segments render on top when present.
+  if (plannedRoute.length >= 2) {
+    polylines.push({
+      path: plannedRoute.map(p => ({ lat: p.lat, lng: p.lng })),
+      variant: "planned",
+    });
+  }
+  polylines.push(
+    ...segments.map(seg => ({
+      path: [
+        { lat: seg.start.lat, lng: seg.start.lng },
+        { lat: seg.end.lat, lng: seg.end.lng },
+      ],
+      variant: seg.type as "tracked" | "untracked",
+    })),
+  );
 
   const markers: MapMarker[] = [];
   if (trip.start_lat != null && trip.start_lng != null) {

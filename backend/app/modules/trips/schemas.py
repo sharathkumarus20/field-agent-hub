@@ -159,3 +159,7 @@ class RouteResponse(BaseModel):
     # Google route distance between the trip's start and destination
     # (best-effort; null when coordinates or the Maps key are unavailable).
     planned_distance_km: float | None = None
+    # Decoded Google road-route polyline between start and destination
+    # (best-effort; empty when unavailable) so the web admin map can draw the
+    # intended route even when GPS coverage is sparse.
+    planned_route: list[DirectionsPoint] = []

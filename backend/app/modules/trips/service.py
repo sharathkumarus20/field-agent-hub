@@ -37,6 +37,11 @@ def _travel_mode(mode_of_transport: str) -> str:
 # don't cause per-poll call churn.
 _planned_distance_cache: dict[str, float | None] = {}
 
+# Same rationale as the distance cache above: memoize the planned road-route
+# polyline per trip so the web admin's 5s ACTIVE-trip polling never re-hits the
+# Directions API. Cached on both hit and miss.
+_planned_route_cache: dict[str, list[dict]] = {}
+
 
 def _planned_distance_km(trip: Trip, fallback_start: dict | None) -> float | None:
     """Google route distance (km) between the trip's start and destination.
@@ -73,6 +78,45 @@ def _planned_distance_km(trip: Trip, fallback_start: dict | None) -> float | Non
     km = round(result["distance_meters"] / 1000, 4) if result else None
     _planned_distance_cache[signature] = km
     return km
+
+
+def _planned_route_points(trip: Trip, fallback_start: dict | None) -> list[dict]:
+    """Decoded Google road-route polyline (``[{lat, lng}, ...]``) between the
+    trip's start and destination.
+
+    Best-effort: returns ``[]`` when coordinates or the Maps key are
+    unavailable (or Google returns no route), so the web map degrades to
+    drawing just the start/destination markers.
+    """
+    start_lat = trip.start_lat
+    start_lng = trip.start_lng
+    # A trip may have started without a GPS fix; fall back to the first ping.
+    if (start_lat is None or start_lng is None) and fallback_start is not None:
+        start_lat = fallback_start.get("lat")
+        start_lng = fallback_start.get("lng")
+
+    if (
+        start_lat is None
+        or start_lng is None
+        or trip.destination_lat is None
+        or trip.destination_lng is None
+    ):
+        return []
+
+    mode = _travel_mode(trip.mode_of_transport)
+    signature = (
+        f"{trip.id}:{start_lat:.5f},{start_lng:.5f}:"
+        f"{trip.destination_lat:.5f},{trip.destination_lng:.5f}:{mode}"
+    )
+    if signature in _planned_route_cache:
+        return _planned_route_cache[signature]
+
+    result = places_client.directions(
+        start_lat, start_lng, trip.destination_lat, trip.destination_lng, mode
+    )
+    points = (result.get("points") or []) if result else []
+    _planned_route_cache[signature] = points
+    return points
 
 
 def create_trip(db: Session, employee_id: str, data: TripCreate) -> Trip:
@@ -320,4 +364,5 @@ def get_route(db: Session, trip_id: str) -> dict:
         {"lat": first_ping.lat, "lng": first_ping.lng} if first_ping else None
     )
     route["planned_distance_km"] = _planned_distance_km(trip, fallback_start)
+    route["planned_route"] = _planned_route_points(trip, fallback_start)
     return route

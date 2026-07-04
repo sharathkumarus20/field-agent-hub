@@ -79,6 +79,7 @@ export interface RouteResponse {
   untracked_distance_km: number;
   // Google route distance between start and destination (null when unavailable).
   planned_distance_km: number | null;
+  planned_route: { lat: number; lng: number }[];
 }
 
 export interface DashboardSummary {

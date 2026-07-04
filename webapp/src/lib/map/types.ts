@@ -21,8 +21,8 @@ export interface MapMarker {
 
 export interface MapPolyline {
   path: LatLng[];
-  // "tracked" | "untracked"
-  variant?: "tracked" | "untracked";
+  // "tracked" | "untracked" | "planned"
+  variant?: "tracked" | "untracked" | "planned";
 }
 
 export interface MapViewProps {
