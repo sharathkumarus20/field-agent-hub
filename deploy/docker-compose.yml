@@ -1,0 +1,65 @@
+# Production orchestration for the Field Agent platform.
+#
+# Services:
+#   backend  — FastAPI API server (runs Alembic migrations on start)
+#   webapp   — nginx serving the built Web Admin SPA
+#   proxy    — top-level nginx reverse proxy (single public entry point)
+#
+# Configuration comes from a `.env` file next to this compose file (see
+# .env.example). The database connection string is NEVER baked into images or
+# committed — it is passed through to the backend container at runtime.
+#
+# Usage (from the repo root or deploy/):
+#   cp deploy/.env.example deploy/.env   # then fill in real values
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+services:
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # APP_DATABASE_URL takes precedence over DATABASE_URL in the app config —
+      # point it at the AWS RDS Postgres instance. At least one must be set.
+      APP_DATABASE_URL: ${APP_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_URL:-}
+      JWT_SECRET: ${JWT_SECRET}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      PORT: "8080"
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/api/healthz', timeout=5).status == 200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  webapp:
+    build:
+      # Monorepo root context — the webapp is a pnpm workspace package.
+      context: ..
+      dockerfile: webapp/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      - backend
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${PUBLIC_PORT:-80}:80"
+    volumes:
+      - ./nginx/reverse-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - webapp
