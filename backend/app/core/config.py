@@ -10,8 +10,29 @@ from functools import lru_cache
 
 from typing import Annotated
 
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def _enforce_sslmode(url: str) -> str:
+    """Pin ``sslmode=require`` on Postgres connection URLs.
+
+    libpq's default ``sslmode=prefer`` silently falls back to an
+    unencrypted connection if the server stops offering SSL, so we
+    require encryption in transit explicitly. An ``sslmode`` already
+    present in the URL is respected (e.g. ``disable`` for a local
+    test database, or the stricter ``verify-full``).
+    """
+    parts = urlsplit(url)
+    if not parts.scheme.startswith(("postgres", "postgresql")):
+        return url
+    query = parse_qs(parts.query, keep_blank_values=True)
+    if "sslmode" in query:
+        return url
+    query["sslmode"] = ["require"]
+    return urlunsplit(parts._replace(query=urlencode(query, doseq=True)))
 
 
 class Settings(BaseSettings):
@@ -104,6 +125,7 @@ class Settings(BaseSettings):
                 "A database connection string is required: "
                 "set DATABASE_URL (or APP_DATABASE_URL)."
             )
+        self.database_url = _enforce_sslmode(self.database_url.strip())
         return self
 
     @model_validator(mode="after")
