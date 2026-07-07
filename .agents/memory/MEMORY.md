@@ -1,3 +1,4 @@
 - [Env var storage on Replit](env-var-storage.md) — `setEnvVars(shared)` writes literal values into the committed `.replit`; put API keys in Secrets (`requestEnvVar`) so they stay out of version control.
+- [External database override](external-db-override.md) — `DATABASE_URL` is Replit-populated and can't be overridden; use the `APP_DATABASE_URL` secret. WAN data copies need `COPY` streaming, not executemany.
 - [Expo icon fonts](expo-icon-fonts.md) — preload `@expo/vector-icons` `.font` maps via `useFonts`, or icons lazy-download and intermittently fail over the dev tunnel (uncaught promise).
 - [Mobile live-navigation guidance](mobile-nav-guidance.md) — nav heading = fused DEVICE heading (route bearing only fallback), marker+camera on ONE basis; display-only nav watch must never touch the ping pipeline; snap-to-road is presentation-only (reroute reads raw pos); reroute from exact position; RN-maps AnimatedRegion.timing needs `as never`.

@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     # DATABASE_URL is the default connection string. APP_DATABASE_URL, when
     # set, takes precedence — use it to point the app at an external database
     # (e.g. AWS RDS) when the platform manages/overwrites DATABASE_URL.
-    database_url: str
+    # At least one of the two must be set.
+    database_url: str | None = None
     app_database_url: str | None = None
 
     # --- Auth / JWT ---
@@ -98,6 +99,11 @@ class Settings(BaseSettings):
         # APP_DATABASE_URL (when set and non-empty) overrides DATABASE_URL.
         if self.app_database_url and self.app_database_url.strip():
             self.database_url = self.app_database_url.strip()
+        if not self.database_url or not self.database_url.strip():
+            raise RuntimeError(
+                "A database connection string is required: "
+                "set DATABASE_URL (or APP_DATABASE_URL)."
+            )
         return self
 
     @model_validator(mode="after")
