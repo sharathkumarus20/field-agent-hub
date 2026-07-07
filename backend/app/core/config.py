@@ -33,7 +33,11 @@ class Settings(BaseSettings):
     port: int = 8080
 
     # --- Database (required) ---
+    # DATABASE_URL is the default connection string. APP_DATABASE_URL, when
+    # set, takes precedence — use it to point the app at an external database
+    # (e.g. AWS RDS) when the platform manages/overwrites DATABASE_URL.
     database_url: str
+    app_database_url: str | None = None
 
     # --- Auth / JWT ---
     # JWT_SECRET is preferred; falls back to SESSION_SECRET if not provided.
@@ -88,6 +92,13 @@ class Settings(BaseSettings):
                 return ["*"]
             return [o.strip() for o in stripped.split(",") if o.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _resolve_database_url(self) -> "Settings":
+        # APP_DATABASE_URL (when set and non-empty) overrides DATABASE_URL.
+        if self.app_database_url and self.app_database_url.strip():
+            self.database_url = self.app_database_url.strip()
+        return self
 
     @model_validator(mode="after")
     def _resolve_secret(self) -> "Settings":
